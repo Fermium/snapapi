@@ -1,0 +1,31 @@
+name: ci
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+    # Docs and marketing changes don't build. A new top-level folder builds unless it is listed here.
+    paths:
+      - "**"
+      - "!docs/**"
+      - "!marketing/**"
+      - "!screenshots/**"
+      - "!clips/**"
+      - "!demo/**"
+      - "!**.md"
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  ci:
+    if: github.event.pull_request.draft != true
+    uses: Fermium/fermium-kit/.github/workflows/mac-ci.yml@v0.4.5
+    with:
+      slug: cam-to-api
+      kit-ref: v0.4.5
+      smoke: swift run --package-path .build/checkouts/fermium-kit copycheck Sources
+    secrets: inherit
+    permissions:
+      contents: read
