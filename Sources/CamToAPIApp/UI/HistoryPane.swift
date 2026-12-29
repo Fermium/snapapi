@@ -37,6 +37,22 @@ private struct HistoryRow: View {
     let thumbnail: URL
 
     var body: some View {
+        if record.hold == .skipped { skipped } else { taken }
+    }
+
+    /// No picture, so one quiet line.
+    private var skipped: some View {
+        HStack(spacing: 8) {
+            Text(record.taken, format: .dateTime.day().month().hour().minute().second()).monospacedDigit()
+            Text(record.trigger.title).foregroundStyle(.secondary)
+            Spacer()
+            Text((record.skips ?? 1) > 1 ? "Skipped \(record.skips ?? 1) times, a form was open" : "Skipped, a form was open").foregroundStyle(.secondary)
+        }
+        .padding(.leading, 112)
+        .padding(.vertical, 12)
+    }
+
+    private var taken: some View {
         HStack(alignment: .top, spacing: 16) {
             ZStack {
                 Style.table
@@ -52,7 +68,7 @@ private struct HistoryRow: View {
                     Spacer()
                     Text(verbatim: "\(record.width) × \(record.height)").monospacedDigit().foregroundStyle(.secondary)
                 }
-                ForEach(record.sends, id: \.destination) { send in
+                ForEach(record.hold == nil ? record.sends : [], id: \.destination) { send in
                     HStack(spacing: 8) {
                         Image(systemName: symbol(send.delivery.state))
                             .foregroundStyle(send.delivery.state == .failed || send.delivery.state == .dropped ? AnyShapeStyle(Style.failure) : AnyShapeStyle(.secondary))
@@ -61,11 +77,13 @@ private struct HistoryRow: View {
                             .help(state(send.delivery.state))
                         Text(send.name).lineLimit(1)
                         Spacer()
-                        Text(detail(send.delivery)).foregroundStyle(.secondary).lineLimit(1)
+                        Text(detail(send.delivery)).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle).help(detail(send.delivery))
                     }
                     .font(.callout)
                 }
-                if record.sends.isEmpty { Text("No destinations").font(.callout).foregroundStyle(.secondary) }
+                if record.hold == .form {
+                    Text("Waiting for the form").font(.callout).foregroundStyle(.secondary)
+                } else if record.sends.isEmpty { Text("No destinations").font(.callout).foregroundStyle(.secondary) }
             }
         }
         .padding(.vertical, 12)

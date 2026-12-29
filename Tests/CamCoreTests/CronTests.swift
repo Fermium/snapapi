@@ -77,7 +77,7 @@ import Testing
     }
 
     @Test func scheduleRunsTheJobAndStopsWhenCancelled() async throws {
-        let count = Counter()
+        let count = Tally()
         let task = Schedule.run(next: Schedule.timer(every: 0.05)) { await count.add() }
         try await until { await count.value >= 3 }
         task.cancel()
@@ -88,7 +88,7 @@ import Testing
     }
 }
 
-actor Counter {
+actor Tally {
     private(set) var value = 0
     func add() { value += 1 }
 }

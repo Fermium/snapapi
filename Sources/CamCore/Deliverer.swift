@@ -186,16 +186,19 @@ public actor Deliverer {
     private func sendOnce(_ parcel: Parcel, image: Data, to destination: Destination) async {
         switch await sender.send(parcel, image: image, to: destination) {
         case .sent(let status):
-            await sent(parcel, destination, status: status, attempts: 1)
+            await sent(parcel, destination, "HTTP \(status)", attempts: 1)
+        case .saved(let path):
+            await sent(parcel, destination, path, attempts: 1)
         case .retry(let reason, _), .failed(let reason):
             AppLog.warning("send", "\(destination.title): \(reason), dropped")
             await report(parcel.capture, destination.id, Delivery(.failed, detail: reason, attempts: 1))
         }
     }
 
-    private func sent(_ parcel: Parcel, _ destination: Destination, status: Int, attempts: Int) async {
-        AppLog.info("send", "\(destination.title): sent, HTTP \(status)")
-        await report(parcel.capture, destination.id, Delivery(.sent, detail: "HTTP \(status)", attempts: attempts))
+    private func sent(_ parcel: Parcel, _ destination: Destination, _ detail: String, attempts: Int) async {
+        // A file name can hold what someone typed in the form, so the log doesn't get it.
+        AppLog.info("send", destination.kind == .folder ? "\(destination.title): saved" : "\(destination.title): sent, \(detail)")
+        await report(parcel.capture, destination.id, Delivery(.sent, detail: detail, attempts: attempts))
     }
 
     /// Over the limit, the oldest go first. The newest always stays.
@@ -247,11 +250,12 @@ public actor Deliverer {
             let stillQueued = items.contains { $0.id == item.id }
             item.attempts += 1
             switch outcome {
-            case .sent(let status):
+            case .sent, .saved:
                 take(item.id)
                 lanes[id]?.failures = 0
                 lanes[id]?.pausedUntil = nil
-                await sent(item.parcel, destination, status: status, attempts: item.attempts)
+                let detail = switch outcome { case .sent(let status): "HTTP \(status)"; case .saved(let path): path; default: "" }
+                await sent(item.parcel, destination, detail, attempts: item.attempts)
             case .failed(let reason):
                 // The server answered, so the lane is fine: only this image is refused.
                 take(item.id)

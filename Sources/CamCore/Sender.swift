@@ -2,6 +2,8 @@ import Foundation
 
 public enum SendOutcome: Equatable, Sendable {
     case sent(status: Int)
+    /// Written to a folder, under this path inside it.
+    case saved(String)
     /// Worth another try. `after` is the server's Retry-After, in seconds.
     case retry(reason: String, after: TimeInterval?)
     case failed(reason: String)
@@ -9,6 +11,21 @@ public enum SendOutcome: Equatable, Sendable {
 
 public protocol Sending: Sendable {
     func send(_ parcel: Parcel, image: Data, to destination: Destination) async -> SendOutcome
+}
+
+/// Hands each picture to the sender for its kind of destination.
+public struct AnySender: Sending {
+    private let http: HTTPSender
+    private let folder = FolderSender()
+
+    public init(vault: Vault) { http = HTTPSender(vault: vault) }
+
+    public func send(_ parcel: Parcel, image: Data, to destination: Destination) async -> SendOutcome {
+        switch destination.kind {
+        case .url: await http.send(parcel, image: image, to: destination)
+        case .folder: await folder.send(parcel, image: image, to: destination)
+        }
+    }
 }
 
 public struct RetryPolicy: Sendable {
@@ -65,7 +82,7 @@ public struct HTTPSender: Sending {
         let secrets: DestinationSecrets
         do { secrets = try await vault.secrets(for: destination) } catch { return .retry(reason: "Can't read the Keychain", after: nil) }
         guard secrets.belong(to: destination) else { return .retry(reason: "The secrets are for another server, save the destination again", after: nil) }
-        guard let request = RequestBuilder.request(parcel, image: image, to: destination, secrets: secrets) else { return .failed(reason: "The URL isn't valid") }
+        guard let request = RequestBuilder.request(parcel, image: image, to: destination, secrets: secrets) else { return .failed(reason: "The URL or a placeholder isn't valid") }
         let config = URLSessionConfiguration.ephemeral
         // For the whole exchange, so a server that trickles bytes can't hold the queue.
         config.timeoutIntervalForResource = destination.timeout

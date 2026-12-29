@@ -8,7 +8,7 @@ struct EditorPane: View {
     @State private var choosing = false
     @State private var logoProblem: String?
 
-    static let canvasHeight: CGFloat = 338
+    static let canvasHeight: CGFloat = 360
 
     var body: some View {
         VStack(spacing: 0) {

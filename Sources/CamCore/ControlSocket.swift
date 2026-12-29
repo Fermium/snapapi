@@ -7,8 +7,12 @@ import os
 public struct ControlRequest: Codable, Sendable {
     public var command: CommandName
     public var wait: Bool?
+    public var values: [String: String]?
+    public var scannedText: String?
 
-    public init(command: CommandName, wait: Bool? = nil) {
+    public init(command: CommandName, wait: Bool? = nil, values: [String: String]? = nil, scannedText: String? = nil) {
+        self.values = values
+        self.scannedText = scannedText
         self.command = command
         self.wait = wait
     }

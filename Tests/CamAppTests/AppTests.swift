@@ -9,10 +9,14 @@ import Testing
     let folder = FileManager.default.temporaryDirectory.appendingPathComponent("cam-app-\(UUID().uuidString)")
     let store = MemoryStore()
 
+    private final class Forms { var open: [FormController] = [] }
+    private let forms = Forms()
+
     private func model() -> AppModel {
-        AppModel(.init(support: folder, store: store, source: { _ in SyntheticFrameSource(width: 320, height: 180) },
+        let forms = forms
+        return AppModel(.init(support: folder, store: store, source: { _ in SyntheticFrameSource(width: 320, height: 180) },
                        cameras: { [CameraInfo(id: "a", name: "Desk", formats: [CaptureFormat(kind: .video, width: 320, height: 180)])] },
-                       access: { .granted }, live: false))
+                       access: { .granted }, scanner: FakeScanner(), showForm: { forms.open.append($0) }, live: false))
     }
 
     private func running(http: Bool = true, mcp: Bool = true) async throws -> (AppModel, String, String) {
@@ -148,6 +152,39 @@ import Testing
         #expect(again.editor.logoRect != nil)
         again.removeLogo()
         #expect(again.settings.edit.logo == nil)
+    }
+
+    @Test func theFormOverHTTPAndMCP() async throws {
+        let (m, base, token) = try await running()
+        let folder = folder.appendingPathComponent("out")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        try m.save(FormField(label: "SKU", key: "sku", required: true))
+        try m.save(FormField(label: "Checked", key: "ok", type: .toggle))
+        m.settings.form.on = true
+        try await m.save(DestinationDraft(Destination(kind: .folder, folder: folder.path, fileName: "{form.sku}-{form.ok}")))
+        func snap(_ body: String) async throws -> (Int, String) {
+            let r = try await call("\(base)/v1/snap", "POST", token: token, body: body)
+            return (r.0, r.1)
+        }
+        let direct = try await snap(#"{"values":{"sku":12.5,"ok":true}}"#)
+        #expect(direct.0 == 200 && direct.1.contains(#""state" : "sent""#))
+        #expect(try FileManager.default.contentsOfDirectory(atPath: folder.path) == ["12.5-true.jpg"])
+        #expect(try await snap(#"{"values":{"nope":"1"}}"#).0 == 400)
+        #expect(try await snap(#"{"values":{"sku":[1]}}"#).1.contains("The value of sku must be text"))
+        #expect(try await snap(#"[1]"#).0 == 400)
+        #expect(try await call("\(base)/v1/status", token: token).1.contains(#""key" : "sku""#))
+
+        // Without the required value the call returns at once and the form opens.
+        #expect(try await snap(#"{"scanned_text":""}"#).1.contains("waiting for form"))
+        #expect(try await snap("{}").1.contains("skipped"))
+        let controller = try #require(forms.open.first)
+        #expect(!controller.window.isVisible)
+        controller.rows[0].set("ASKED")
+        controller.save()
+        let end = Date().addingTimeInterval(20)
+        while try FileManager.default.contentsOfDirectory(atPath: folder.path).count < 2, Date() < end { try await Task.sleep(for: .milliseconds(20)) }
+        #expect(try FileManager.default.contentsOfDirectory(atPath: folder.path).sorted() == ["12.5-true.jpg", "ASKED-false.jpg"])
+        await m.stop()
     }
 
     @Test func menuListsEveryTrigger() {

@@ -11,8 +11,8 @@ import Testing
         let r = try #require(RequestBuilder.request(parcel, image: Data("IMG".utf8), to: d, secrets: .init(), boundary: "B"))
         #expect(r.httpMethod == "PUT")
         #expect(r.value(forHTTPHeaderField: "Content-Type") == "multipart/form-data; boundary=B")
-        #expect(String(decoding: r.httpBody!, as: UTF8.self) == "--B\r\nContent-Disposition: form-data; name=\"pho%22to\"; filename=\"\(parcel.fileName)\"\r\nContent-Type: image/webp\r\n\r\nIMG\r\n--B--\r\n")
-        #expect(parcel.fileName == "snap-20261228T100000Z.webp")
+        #expect(String(decoding: r.httpBody!, as: UTF8.self) == "--B\r\nContent-Disposition: form-data; name=\"pho%22to\"; filename=\"\(parcel.plainName)\"\r\nContent-Type: image/webp\r\n\r\nIMG\r\n--B--\r\n")
+        #expect(parcel.plainName == "snap-20261228T100000Z.webp")
     }
 
     @Test func rawBody() throws {

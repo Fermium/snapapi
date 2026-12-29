@@ -27,7 +27,9 @@ final class AppModel {
     @ObservationIgnored let deliverer: Deliverer
     @ObservationIgnored private(set) var engine: Engine!
     @ObservationIgnored let api: APIController
+    @ObservationIgnored let scanner: any BarcodeScanning
     @ObservationIgnored let loginItem: LoginItem
+    @ObservationIgnored private let counter: Counter
     @ObservationIgnored private let file: SettingsFile
     @ObservationIgnored private let setup: OSAllocatedUnfairLock<CaptureSetup>
     @ObservationIgnored private let listCameras: () -> [CameraInfo]
@@ -44,6 +46,9 @@ final class AppModel {
         var source: (@escaping @Sendable (Bool) -> Void) -> any FrameSource
         var cameras: () -> [CameraInfo]
         var access: () -> Access
+        var scanner: any BarcodeScanning = BuBuCode()
+        /// Shows the form. Replaced in tests, which must not open windows.
+        var showForm: @MainActor (FormController) -> Void = { $0.show() }
         var policy = RetryPolicy()
         var live = true
     }
@@ -63,7 +68,8 @@ final class AppModel {
         self.setup = setup
         self.history = history
         editor = EditorSession(edit: settings.edit)
-        deliverer = Deliverer(folder: parts.support.appendingPathComponent("queue"), sender: HTTPSender(vault: vault), policy: parts.policy) {
+        scanner = parts.scanner
+        deliverer = Deliverer(folder: parts.support.appendingPathComponent("queue"), sender: AnySender(vault: vault), policy: parts.policy) {
             await history.update($0, $1, $2)
         }
         listCameras = parts.cameras
@@ -71,7 +77,10 @@ final class AppModel {
         loginItem = LoginItem(live: parts.live)
         api = APIController(support: parts.support, vault: vault)
         let source = parts.source { relay.camera($0) }
-        engine = Engine(source: source, deliverer: deliverer, history: history, setup: { setup.withLock { $0 } }, onFrame: { relay.frame($0) })
+        let counter = Counter(file: parts.support.appendingPathComponent("counter"))
+        self.counter = counter
+        engine = Engine(source: source, deliverer: deliverer, history: history, counter: counter,
+                        asker: FormPresenter(scanner: parts.scanner, show: parts.showForm), setup: { setup.withLock { $0 } }, onFrame: { relay.frame($0) })
         relay.model.withLock { [weak self] in $0 = WeakModel(self) }
         refreshCameras()
         updateLogoAspect()
@@ -116,6 +125,7 @@ final class AppModel {
 
     private func changed(from old: AppSettings) {
         setup.withLock { [settings] in $0.settings = settings }
+        if settings.cameraID != old.cameraID { noteCameraName() }
         saving?.cancel()
         saving = Task {
             try? await Task.sleep(for: .milliseconds(300))
@@ -140,12 +150,18 @@ final class AppModel {
     func refreshCameras() {
         cameras = listCameras()
         access = checkAccess()
+        noteCameraName()
     }
 
     /// The chosen camera, or the first one when the choice is automatic.
     var camera: CameraInfo? {
         guard let id = settings.cameraID else { return cameras.first }
         return cameras.first { $0.id == id }
+    }
+
+    private func noteCameraName() {
+        let name = camera?.name ?? settings.cameraName ?? ""
+        setup.withLock { $0.cameraName = name }
     }
 
     func choose(camera id: String?) {
@@ -168,16 +184,23 @@ final class AppModel {
     func snap(_ trigger: Trigger) { Task { _ = try? await snapNow(trigger) } }
 
     /// Every trigger comes through here, so the menu shows a failure even when nobody was watching.
-    func snapNow(_ trigger: Trigger, wait: Bool = false) async throws -> CaptureRecord? {
+    func snapNow(_ trigger: Trigger, input: SnapInput = SnapInput(), wait: Bool = false) async throws -> CaptureRecord? {
+        // Which camera is the automatic one can change when one is plugged in.
+        noteCameraNameIfAutomatic()
         do {
-            let record = try await engine.snap(trigger, wait: wait)
+            let record = try await engine.snap(trigger, input: input, wait: wait)
             problem = nil
             return record
+        } catch let error as InputError {
+            // The caller's mistake, not the camera's.
+            throw error
         } catch {
             problem = (error as? CaptureError)?.message ?? "The capture failed"
             throw error
         }
     }
+
+    private func noteCameraNameIfAutomatic() { if settings.cameraID == nil { refreshCameras() } }
 
     func takePreview() {
         guard !isTakingPreview else { return }
@@ -269,7 +292,7 @@ final class AppModel {
     // MARK: Destinations
 
     func save(_ draft: DestinationDraft) async throws {
-        let (destination, secrets) = try draft.validated()
+        let (destination, secrets) = try draft.validated(formKeys: settings.form.keys)
         try await vault.save(secrets, for: destination.id)
         if let i = settings.destinations.firstIndex(where: { $0.id == destination.id }) {
             settings.destinations[i] = destination
@@ -286,6 +309,36 @@ final class AppModel {
         Task { try? await vault.save(nil, for: destination.id) }
     }
 
+    // MARK: Form
+
+    func save(_ field: FormField) throws {
+        let others = Set(settings.form.fields.filter { $0.id != field.id }.map(\.key))
+        let ready = try field.validated(others: others)
+        if let i = settings.form.fields.firstIndex(where: { $0.id == ready.id }) {
+            settings.form.fields[i] = ready
+        } else {
+            settings.form.fields.append(ready)
+        }
+    }
+
+    func delete(_ field: FormField) { settings.form.fields.removeAll { $0.id == field.id } }
+
+    func move(_ field: FormField, by step: Int) {
+        guard let i = settings.form.fields.firstIndex(where: { $0.id == field.id }), settings.form.fields.indices.contains(i + step) else { return }
+        settings.form.fields.swapAt(i, i + step)
+    }
+
+    /// Which destinations use a form field in a template.
+    func users(of key: String) -> [Destination] { settings.destinations.filter { $0.formKeys.contains(key) } }
+
+    /// Made up values for the live examples, with the real camera, size and time.
+    var exampleFacts: SnapFacts {
+        let full = frame.map { ($0.width, $0.height) } ?? (Int(frameSize.width), Int(frameSize.height))
+        let size = full.0 > 16 ? editor.edit.crop.pixels(width: full.0, height: full.1).size : CGSize(width: 1920, height: 1080)
+        return SnapFacts(id: UUID(uuidString: "3F2A6C1E-8B4D-4E57-9A10-6D2C5B7E8F90")!, taken: Date(), width: Int(size.width), height: Int(size.height),
+                         camera: camera?.name ?? settings.cameraName ?? "Camera", trigger: .manual, counter: counter.last + 1, form: settings.form.examples)
+    }
+
     func clearHistory() { Task { await history.clear() } }
 
     // MARK: Commands
@@ -297,12 +350,34 @@ final class AppModel {
 struct Commands: Sendable {
     weak var model: AppModel?
 
-    func run(_ name: CommandName, wait: Bool = true, from trigger: Trigger) async -> Result<Data, CommandError> {
+    /// For Apple events, which want the record itself. Slow servers don't keep the caller: after `patience` it gets what is known.
+    func snapForEvent(_ input: SnapInput, patience: TimeInterval = 20) async -> Result<CaptureRecord, CommandError> {
+        guard let model else { return .failure(CommandError(code: "quitting", message: "Cam to API is quitting")) }
+        do {
+            guard let record = try await model.snapNow(.event, input: input) else { throw CaptureError.busy }
+            let end = Date().addingTimeInterval(patience)
+            var latest = record
+            while latest.hold == nil, latest.sends.contains(where: { $0.delivery.state == .sending }), Date() < end {
+                try await Task.sleep(for: .milliseconds(50))
+                latest = await model.history.record(record.id) ?? latest
+            }
+            return .success(latest)
+        } catch { return .failure(Self.explain(error, "take snapshot")) }
+    }
+
+    private static func explain(_ error: Error, _ name: String) -> CommandError {
+        if let e = error as? CaptureError { return CommandError(code: e.rawValue, message: e.message) }
+        if let e = error as? InputError { return CommandError(code: e.code, message: e.message) }
+        AppLog.error("app", "\(name) failed: \(error)")
+        return CommandError(code: "internal", message: "Something went wrong, see the log")
+    }
+
+    func run(_ name: CommandName, wait: Bool = true, input: SnapInput = SnapInput(), from trigger: Trigger) async -> Result<Data, CommandError> {
         guard let model else { return .failure(CommandError(code: "quitting", message: "Cam to API is quitting")) }
         do {
             switch name {
             case .snap:
-                guard let record = try await model.snapNow(trigger, wait: wait) else { throw CaptureError.busy }
+                guard let record = try await model.snapNow(trigger, input: input, wait: wait) else { throw CaptureError.busy }
                 return .success(try WireJSON.encode(CaptureReport(record)))
             case .status: return .success(try WireJSON.encode(await model.status()))
             case .history: return .success(try WireJSON.encode(CaptureList(captures: await model.history.records.map(CaptureReport.init))))
@@ -314,12 +389,7 @@ struct Commands: Sendable {
                 guard trigger == .cli else { return .failure(CommandError(code: "not_found", message: "Not available here")) }
                 return .success(try WireJSON.encode(TokenReport(token: try await model.vault.apiToken())))
             }
-        } catch let e as CaptureError {
-            return .failure(CommandError(code: e.rawValue, message: e.message))
-        } catch {
-            AppLog.error("app", "\(name.rawValue) failed: \(error)")
-            return .failure(CommandError(code: "internal", message: "Something went wrong, see the log"))
-        }
+        } catch { return .failure(Self.explain(error, name.rawValue)) }
     }
 }
 
@@ -336,6 +406,6 @@ extension AppModel {
             camera: .init(name: camera?.name ?? settings.cameraName, format: settings.format?.title ?? "automatic", access: access),
             triggers: .init(timer_seconds: settings.timerOn ? settings.timerSeconds : nil, cron: settings.cronOn ? settings.cron : nil,
                             next: nextRun, shortcut: settings.shortcut?.displayString),
-            destinations: settings.destinations.count, queued: await deliverer.queued, last: await history.records.first.map(CaptureReport.init), problem: problem)
+            form: .init(settings.form, open: await engine.isFormOpen), destinations: settings.destinations.count, queued: await deliverer.queued, last: await history.records.first.map(CaptureReport.init), problem: problem)
     }
 }

@@ -7,7 +7,7 @@
     <key>CFBundleDisplayName</key><string>Cam to API</string>
     <key>CFBundleExecutable</key><string>CamToAPI</string>
     <key>CFBundlePackageType</key><string>APPL</string>
-    <key>CFBundleShortVersionString</key><string>0.1.0</string>
+    <key>CFBundleShortVersionString</key><string>0.2.0</string>
     <key>CFBundleVersion</key><string>1</string>
     <key>LSMinimumSystemVersion</key><string>26.0</string>
     <key>LSUIElement</key><true/>
@@ -19,6 +19,13 @@
     <key>NSCameraUsageDescription</key><string>Cam to API takes the snapshots you set up and sends them to your destinations</string>
     <key>NSCameraUseContinuityCameraDeviceType</key><true/>
     <key>NSLocalNetworkUsageDescription</key><string>Cam to API sends snapshots to destinations on your network</string>
+    <key>NSAppleEventsUsageDescription</key><string>Cam to API asks BuBuCode for a barcode when you press the scan button in the form</string>
+    <key>NSDesktopFolderUsageDescription</key><string>Cam to API saves snapshots to the folder you chose</string>
+    <key>NSDocumentsFolderUsageDescription</key><string>Cam to API saves snapshots to the folder you chose</string>
+    <key>NSDownloadsFolderUsageDescription</key><string>Cam to API saves snapshots to the folder you chose</string>
+    <key>NSRemovableVolumesUsageDescription</key><string>Cam to API saves snapshots to the folder you chose</string>
+    <key>NSNetworkVolumesUsageDescription</key><string>Cam to API saves snapshots to the folder you chose</string>
+    <key>OSAScriptingDefinition</key><string>CamToAPI.sdef</string>
     <key>NSAppTransportSecurity</key>
     <dict>
         <key>NSAllowsArbitraryLoads</key><true/>

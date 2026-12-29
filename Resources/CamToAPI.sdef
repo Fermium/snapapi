@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE dictionary SYSTEM "file://localhost/System/Library/DTDs/sdef.dtd">
+<dictionary title="Cam to API">
+    <suite name="Cam to API" code="CamA" description="Take snapshots and send them to your destinations">
+        <record-type name="snapshot result" code="SnRs" description="What happened to a snapshot">
+            <property name="id" code="ID  " type="text" description="The snapshot's id, as in the history"/>
+            <property name="state" code="Stat" type="text" description="sent, queued, waiting for form, skipped or failed"/>
+        </record-type>
+        <command name="take snapshot" code="CamASnap" description="Take a snapshot and send it to every destination">
+            <parameter name="with values" code="Valu" type="record" optional="yes" description="Values for the form, by field key"/>
+            <parameter name="scanned text" code="ScnT" type="text" optional="yes" description="A barcode's text, for the first empty text field"/>
+            <result type="snapshot result" description="The snapshot's id and state"/>
+        </command>
+    </suite>
+</dictionary>

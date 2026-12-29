@@ -42,6 +42,7 @@ public struct AppSettings: Codable, Hashable, Sendable {
     public var cron: String
     public var shortcut: Shortcut?
     public var destinations: [Destination]
+    public var form: FormSettings
     public var httpOn: Bool
     public var mcpOn: Bool
     public var port: Int
@@ -57,6 +58,7 @@ public struct AppSettings: Codable, Hashable, Sendable {
         cronOn = false
         cron = "0 9 * * 1-5"
         destinations = []
+        form = FormSettings()
         httpOn = false
         mcpOn = false
         port = Self.defaultPort
@@ -76,6 +78,7 @@ public struct AppSettings: Codable, Hashable, Sendable {
         cron = try c.decodeIfPresent(String.self, forKey: .cron) ?? cron
         shortcut = try c.decodeIfPresent(Shortcut.self, forKey: .shortcut)
         destinations = try c.decodeIfPresent([Destination].self, forKey: .destinations) ?? destinations
+        form = try c.decodeIfPresent(FormSettings.self, forKey: .form) ?? form
         httpOn = try c.decodeIfPresent(Bool.self, forKey: .httpOn) ?? httpOn
         mcpOn = try c.decodeIfPresent(Bool.self, forKey: .mcpOn) ?? mcpOn
         let p = try c.decodeIfPresent(Int.self, forKey: .port) ?? port

@@ -1,6 +1,7 @@
 import CoreGraphics
 import FermiumCore
 import Foundation
+import os
 
 public struct FrameRequest: Hashable, Sendable {
     public var cameraID: String?
@@ -45,49 +46,135 @@ public enum CaptureError: String, Error, Sendable {
 public struct CaptureSetup: Sendable {
     public var settings: AppSettings
     public var logo: CGImage?
+    /// The name of the camera in use, also when the choice is automatic.
+    public var cameraName: String
 
-    public init(settings: AppSettings, logo: CGImage? = nil) {
+    public init(settings: AppSettings, logo: CGImage? = nil, cameraName: String = "") {
         self.settings = settings
         self.logo = logo
+        self.cameraName = cameraName
     }
 }
 
-/// Takes a frame, edits it, encodes it for each destination and hands it to the deliverer.
+/// Counts snapshots across launches, for {counter}.
+public final class Counter: Sendable {
+    private let file: URL?
+    private let value: OSAllocatedUnfairLock<Int>
+
+    /// Without a file it counts from 1 each time.
+    public init(file: URL? = nil) {
+        self.file = file
+        let saved = file.flatMap { try? String(contentsOf: $0, encoding: .utf8) }.flatMap { Int($0.trimmingCharacters(in: .whitespacesAndNewlines)) }
+        value = OSAllocatedUnfairLock(initialState: max(0, saved ?? 0))
+    }
+
+    public var last: Int { value.withLock { $0 } }
+
+    public func next() -> Int {
+        value.withLock { n in
+            n += 1
+            if let file {
+                try? PrivateFiles.folder(file.deletingLastPathComponent())
+                try? PrivateFiles.write(Data(String(n).utf8), to: file)
+            }
+            return n
+        }
+    }
+}
+
+/// Takes a frame, edits it, asks the form if there is one, encodes the picture for each destination and hands it to the deliverer.
 public actor Engine {
     private let source: any FrameSource
     private let deliverer: Deliverer
     private let history: History
+    private let counter: Counter
+    private let asker: (any FormAsking)?
     private let setup: @Sendable () async -> CaptureSetup
     private let onFrame: @Sendable (CGImage) -> Void
     private var tail: Task<Void, Never>?
     private var running = 0
+    /// From the trigger until the form closes.
+    private var formBusy = false
 
     /// A timer this fast keeps the camera on between frames: starting it takes about as long.
     public static let keepOnBelow: TimeInterval = 5
 
-    public init(source: any FrameSource, deliverer: Deliverer, history: History,
+    public init(source: any FrameSource, deliverer: Deliverer, history: History, counter: Counter = Counter(), asker: (any FormAsking)? = nil,
                 setup: @escaping @Sendable () async -> CaptureSetup, onFrame: @escaping @Sendable (CGImage) -> Void = { _ in }) {
         self.source = source
         self.deliverer = deliverer
         self.history = history
+        self.counter = counter
+        self.asker = asker
         self.setup = setup
         self.onFrame = onFrame
     }
 
     public var isBusy: Bool { running > 0 }
+    public var isFormOpen: Bool { formBusy }
 
-    /// One capture at a time, in order. Scheduled triggers skip their turn instead of piling up.
-    /// Returns nil when skipped. With `wait`, returns after the first try at every destination.
+    private struct Shot: Sendable {
+        var record: CaptureRecord
+        var facts: SnapFacts
+        var image: CGImage
+    }
+
+    /// One capture at a time, in order. Scheduled triggers skip their turn instead of piling up, and return nil.
+    /// While a form is open every trigger is skipped, which the history shows.
+    /// When a person has to fill in the form, this returns at once with the entry on hold: nobody is kept waiting for them.
+    /// Otherwise, with `wait`, it returns after the first try at every destination.
     @discardableResult
-    public func snap(_ trigger: Trigger, wait: Bool = false) async throws -> CaptureRecord? {
+    public func snap(_ trigger: Trigger, input: SnapInput = SnapInput(), wait: Bool = false) async throws -> CaptureRecord? {
+        let form = await setup().settings.form
+        let plan = try form.plan(input)
+        // No suspension between this check and taking the form, so two triggers can't both get it.
+        if formBusy {
+            AppLog.info("camera", "\(trigger.rawValue): skipped, a form is open")
+            return await history.skip(trigger)
+        }
         if running > 0, trigger == .timer || trigger == .cron {
             AppLog.info("camera", "\(trigger.rawValue): skipped, still capturing")
             return nil
         }
-        let record = try await inTurn { try await self.capture(trigger) }
-        guard wait else { return record }
-        await history.settled(record.id)
-        return await history.record(record.id) ?? record
+        if plan.leftOver { AppLog.warning("app", "scanned text had no empty text field to go to") }
+        guard plan.asks, let asker else {
+            let shot = try await inTurn { try await self.take(trigger, plan.values) }
+            await history.add(shot.record, thumbnail: await Self.thumbnail(shot.image))
+            await dispatch(shot)
+            if wait { await history.settled(shot.record.id) }
+            return await history.record(shot.record.id) ?? shot.record
+        }
+
+        formBusy = true
+        var shot: Shot
+        do {
+            shot = try await inTurn { try await self.take(trigger, plan.values) }
+        } catch {
+            formBusy = false
+            throw error
+        }
+        shot.record.hold = .form
+        await history.add(shot.record, thumbnail: await Self.thumbnail(shot.image))
+        let waiting = shot
+        Task { await self.finish(waiting, form, asker) }
+        return shot.record
+    }
+
+    private func finish(_ waiting: Shot, _ form: FormSettings, _ asker: any FormAsking) async {
+        var shot = waiting
+        let answer = await asker.ask(FormRequest(capture: shot.record.id, picture: shot.image, form: form, values: shot.facts.form))
+        formBusy = false
+        guard let answer else {
+            AppLog.info("camera", "form cancelled, picture discarded")
+            await history.remove(shot.record.id)
+            return
+        }
+        shot.facts.form = answer
+        shot.record.hold = nil
+        // The destinations may have changed while the form was open.
+        shot.record.sends = Self.sends(await setup().settings.destinations)
+        await history.put(shot.record)
+        await dispatch(shot)
     }
 
     /// A frame for the editor, sent nowhere.
@@ -113,35 +200,51 @@ public actor Engine {
         return try await job.value
     }
 
-    private func capture(_ trigger: Trigger) async throws -> CaptureRecord {
+    private static func sends(_ destinations: [Destination]) -> [CaptureRecord.Send] {
+        destinations.map { .init(destination: $0.id, name: $0.title, delivery: Delivery(.sending)) }
+    }
+
+    private static func thumbnail(_ image: CGImage) async -> Data? {
+        try? await blocking { try Pipeline.thumbnail(image).map { try Pipeline.encode($0, Encoding(quality: 0.7)) } }
+    }
+
+    private func take(_ trigger: Trigger, _ values: [String: String]) async throws -> Shot {
         let setup = await setup(), s = setup.settings
         let keepOn = s.timerOn && s.timerSeconds < Self.keepOnBelow ? s.timerSeconds * 2 : 0
         do {
             let frame = try await source.frame(FrameRequest(cameraID: s.cameraID, format: s.format, keepOn: keepOn))
             onFrame(frame)
             let image = try await blocking { try Pipeline.render(frame, edit: s.edit, logo: setup.logo) }
-            let record = CaptureRecord(trigger: trigger, width: image.width, height: image.height,
-                                       sends: s.destinations.map { .init(destination: $0.id, name: $0.title, delivery: Delivery(.sending)) })
-            let thumbnail = try? await blocking { try Pipeline.thumbnail(image).map { try Pipeline.encode($0, Encoding(quality: 0.7)) } }
-            await history.add(record, thumbnail: thumbnail)
+            let record = CaptureRecord(trigger: trigger, width: image.width, height: image.height, sends: Self.sends(s.destinations))
             AppLog.info("camera", "\(trigger.rawValue): \(image.width) x \(image.height), \(s.destinations.count) destinations")
-
-            var encoded: [Encoding: Data] = [:]
-            for d in s.destinations {
-                var data = encoded[d.encoding.key]
-                if data == nil { data = try? await blocking { try Pipeline.encode(image, d.encoding) } }
-                guard let data else {
-                    AppLog.error("camera", "can't encode \(d.encoding.format.title) for \(d.title)")
-                    await history.update(record.id, d.id, Delivery(.failed, detail: "Can't encode \(d.encoding.format.title)"))
-                    continue
-                }
-                encoded[d.encoding.key] = data
-                await deliverer.deliver(Parcel(capture: record.id, taken: record.taken, format: d.encoding.format), image: data, to: d)
-            }
-            return await history.record(record.id) ?? record
+            let facts = SnapFacts(id: record.id, taken: record.taken, width: image.width, height: image.height, camera: setup.cameraName,
+                                  trigger: trigger, counter: counter.next(), form: values)
+            return Shot(record: record, facts: facts, image: image)
         } catch {
             AppLog.error("camera", "\(trigger.rawValue): \((error as? CaptureError)?.message ?? "\(error)")")
             throw error
+        }
+    }
+
+    private func dispatch(_ shot: Shot) async {
+        let image = shot.image, wanted = Set(shot.record.sends.map(\.destination))
+        var encoded: [Encoding: Data] = [:]
+        for d in await setup().settings.destinations where wanted.contains(d.id) {
+            var data = encoded[d.encoding.key]
+            if data == nil { data = try? await blocking { try Pipeline.encode(image, d.encoding) } }
+            guard let data else {
+                AppLog.error("camera", "can't encode \(d.encoding.format.title) for \(d.title)")
+                await history.update(shot.record.id, d.id, Delivery(.failed, detail: "Can't encode \(d.encoding.format.title)"))
+                continue
+            }
+            encoded[d.encoding.key] = data
+            await deliverer.deliver(Parcel(capture: shot.record.id, taken: shot.record.taken, format: d.encoding.format, facts: shot.facts), image: data, to: d)
+        }
+        // A destination deleted since the trigger: nobody else will settle its entry.
+        for send in await history.record(shot.record.id)?.sends ?? [] where send.delivery.state == .sending {
+            if await !setup().settings.destinations.contains(where: { $0.id == send.destination }) {
+                await history.update(shot.record.id, send.destination, Delivery(.dropped, detail: "Destination deleted"))
+            }
         }
     }
 }

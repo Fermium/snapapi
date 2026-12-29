@@ -15,7 +15,7 @@ enum Style {
     static let table = Color(.sRGB, white: 0.13)
     static let failure = Color(nsColor: .systemRed)
 
-    static let paneWidth: CGFloat = 600
+    static let paneWidth: CGFloat = 640
     static let ease = Animation.easeOut(duration: 0.15)
 }
 

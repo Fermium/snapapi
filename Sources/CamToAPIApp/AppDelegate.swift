@@ -11,6 +11,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var model: AppModel!
     private var camera: CameraSource?
     private var control: ControlServer?
+    private var events: SnapshotEvents?
     private var settings: SettingsWindow!
 
     func applicationDidFinishLaunching(_ notification: Notification) {
@@ -25,7 +26,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             cameras: Cameras.list, access: Permissions.camera))
         let commands = model.commands
         let server = ControlServer(url: ControlSocket.url(support: support)) { request in
-            switch await commands.run(request.command, wait: request.wait ?? true, from: .cli) {
+            switch await commands.run(request.command, wait: request.wait ?? true,
+                                            input: SnapInput(values: request.values, scannedText: request.scannedText), from: .cli) {
             case .success(let data): ControlReply(result: String(decoding: data, as: UTF8.self))
             case .failure(let e): ControlReply(error: e)
             }
@@ -42,6 +44,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
         AppLog.info("app", "\(CamApp.name) \(CamApp.version) started")
 
+        events = SnapshotEvents(commands: commands)
+        events?.install()
+        NSApp.mainMenu = Self.mainMenu()
+
         // Updates need the feed's public key, which the first release adds to Info.plist.
         let updater = Bundle.main.object(forInfoDictionaryKey: "SUPublicEDKey") == nil ? nil : SparkleUpdater(live: true)
         settings = SettingsWindow(panes: Panes.all(model, updater: updater), title: CamApp.name)
@@ -53,6 +59,25 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         statusItem.menu = menu
         showCameraState()
         Task { await model.start() }
+    }
+
+    /// Never seen, because the app has no menu bar of its own, but without it Cut, Copy and Paste have no keys in the text fields.
+    static func mainMenu() -> NSMenu {
+        let edit = NSMenu(title: "Edit")
+        for (title, action, key) in [("Undo", Selector(("undo:")), "z"), ("Redo", Selector(("redo:")), "Z"), ("Cut", #selector(NSText.cut(_:)), "x"),
+                                     ("Copy", #selector(NSText.copy(_:)), "c"), ("Paste", #selector(NSText.paste(_:)), "v"),
+                                     ("Select All", #selector(NSText.selectAll(_:)), "a")] {
+            edit.addItem(NSMenuItem(title: title, action: action, keyEquivalent: key))
+        }
+        let window = NSMenu(title: "Window")
+        window.addItem(NSMenuItem(title: "Close", action: #selector(NSWindow.performClose(_:)), keyEquivalent: "w"))
+        let main = NSMenu()
+        for menu in [NSMenu(title: CamApp.name), edit, window] {
+            let item = NSMenuItem()
+            item.submenu = menu
+            main.addItem(item)
+        }
+        return main
     }
 
     /// The outlined camera fills while the real one is on.
@@ -67,6 +92,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
         control?.stop()
+        events?.remove()
         camera?.shutDown()
         Task {
             await model.stop()

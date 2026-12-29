@@ -38,21 +38,43 @@ public struct StatusReport: Codable, Sendable {
             self.shortcut = shortcut
         }
     }
+    public struct Form: Codable, Sendable {
+        public struct Field: Codable, Sendable {
+            public var key: String
+            public var label: String
+            public var type: String
+            public var required: Bool
+            public var default_value: String
+            public var options: [String]?
+        }
+        public var on: Bool
+        public var open: Bool
+        public var fields: [Field]
+
+        public init(_ form: FormSettings, open: Bool) {
+            on = form.isActive
+            self.open = open
+            fields = form.fields.map { Field(key: $0.key, label: $0.label, type: $0.type.rawValue, required: $0.isRequired,
+                                             default_value: $0.start, options: $0.type == .choice ? $0.options : nil) }
+        }
+    }
     public var version: String
     public var capturing: Bool
     public var camera: Camera
     public var triggers: Triggers
+    public var form: Form?
     public var destinations: Int
     public var queued: Int
     public var last: CaptureReport?
     /// Why the latest capture failed, until one works.
     public var problem: String?
 
-    public init(version: String, capturing: Bool, camera: Camera, triggers: Triggers, destinations: Int, queued: Int, last: CaptureReport?, problem: String? = nil) {
+    public init(version: String, capturing: Bool, camera: Camera, triggers: Triggers, form: Form? = nil, destinations: Int, queued: Int, last: CaptureReport?, problem: String? = nil) {
         self.version = version
         self.capturing = capturing
         self.camera = camera
         self.triggers = triggers
+        self.form = form
         self.destinations = destinations
         self.queued = queued
         self.last = last
@@ -69,6 +91,10 @@ public struct CaptureReport: Codable, Sendable {
         public var next_try: Date?
     }
     public var id: String
+    /// sent, queued, waiting for form, skipped or failed.
+    public var state: String
+    /// How many triggers in a row a skipped entry stands for.
+    public var skips: Int?
     public var taken: Date
     public var trigger: String
     public var width: Int
@@ -77,6 +103,8 @@ public struct CaptureReport: Codable, Sendable {
 
     public init(_ r: CaptureRecord) {
         id = r.id.uuidString.lowercased()
+        state = r.outcome.rawValue
+        skips = r.skips
         taken = r.taken
         trigger = r.trigger.rawValue
         width = r.width
@@ -89,12 +117,17 @@ public struct CaptureReport: Codable, Sendable {
 public struct DestinationReport: Codable, Sendable {
     public var id: String
     public var name: String
-    public var url: String
-    public var method: String
-    public var body: String
+    /// url or folder. The fields that don't apply to a kind are left out.
+    public var kind: String
+    public var url: String?
+    public var method: String?
+    public var body: String?
+    public var folder: String?
+    public var file_name: String?
     public var format: String
     public var quality: Double?
     public var headers: [String]
+    public var parameters: [String]
     public var on_failure: String
     public var max_retry_seconds: Double?
     public var queued: Int
@@ -102,9 +135,14 @@ public struct DestinationReport: Codable, Sendable {
     public init(_ d: Destination, queued: Int) {
         id = d.id.uuidString.lowercased()
         name = d.title
-        url = d.url
-        method = d.method.rawValue
-        body = d.body.rawValue
+        kind = d.kind.rawValue
+        let web = d.kind == .url
+        url = web ? d.url : nil
+        method = web ? d.method.rawValue : nil
+        body = web ? d.body.rawValue : nil
+        folder = web ? nil : d.folder
+        file_name = d.fileName.isEmpty ? nil : d.fileName
+        parameters = d.parameters.map(\.name)
         format = d.encoding.format.rawValue
         quality = d.encoding.format.isLossy ? d.encoding.quality : nil
         headers = d.headers.map(\.name)

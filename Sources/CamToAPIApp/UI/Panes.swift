@@ -11,6 +11,7 @@ enum Panes {
             SettingsPane(title: "Camera", symbol: "web.camera") { CameraPane(model: model) },
             SettingsPane(title: "Editor", symbol: "crop") { EditorPane(model: model) },
             SettingsPane(title: "Triggers", symbol: "timer") { TriggersPane(model: model) },
+            SettingsPane(title: "Form", symbol: "list.bullet.rectangle") { FormPane(model: model) },
             SettingsPane(title: "Destinations", symbol: "paperplane") { DestinationsPane(model: model) },
             SettingsPane(title: "History", symbol: "clock") { HistoryPane(model: model) },
             SettingsPane(title: "API", symbol: "point.3.connected.trianglepath.dotted") { APIPane(model: model) },

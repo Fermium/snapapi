@@ -14,6 +14,7 @@ install_name_tool -add_rpath @executable_path/../Frameworks "$app/Contents/MacOS
 # In Helpers, because "camtoapi" and "CamToAPI" are the same file on a case-insensitive disk.
 cp "$bin/camtoapi" "$app/Contents/Helpers/camtoapi"
 ditto "$bin/Sparkle.framework" "$app/Contents/Frameworks/Sparkle.framework"
+cp Resources/CamToAPI.sdef "$app/Contents/Resources/CamToAPI.sdef"
 cp Resources/Info.plist "$app/Contents/Info.plist"
 iconset="$(mktemp -d)/CamToAPI.iconset"
 swiftc -O -o .build/make-icon Sources/CamToAPIApp/UI/AppIcon.swift scripts/icon/main.swift
