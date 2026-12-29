@@ -1,0 +1,183 @@
+import AppKit
+import CamCore
+import FermiumCore
+import FermiumUI
+import SwiftUI
+
+/// Offscreen pictures of every screen, with a drawn frame and made up settings: `CamToAPI --snapshots <folder>`.
+/// It reads no camera, no Keychain and none of the user's files.
+@MainActor
+enum Shots {
+    static var surfaces: [Snapshotter.Surface] {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("cam-to-api-shots-\(ProcessInfo.processInfo.processIdentifier)")
+        func pane(_ name: String, _ title: String, _ change: @escaping @MainActor (AppModel) -> Void = { _ in }) -> Snapshotter.Surface {
+            .init(name: name, make: {
+                let model = sample(folder.appendingPathComponent(name))
+                change(model)
+                let windows = AppWindows(hooks: .init(isAccessory: { false }, setAccessory: { _ in }, present: { _ in }))
+                let settings = SettingsWindow(panes: Panes.all(model, updater: nil), title: CamApp.name, windows: windows)
+                settings.show(pane: title)
+                let made = settings.window!
+                let w = StillWindow(contentRect: made.frame, styleMask: made.styleMask, backing: .buffered, defer: false)
+                let content = made.contentViewController
+                made.contentViewController = nil
+                w.contentViewController = content
+                w.toolbarStyle = .preference
+                w.title = CamApp.name
+                return w
+            })
+        }
+        func form(_ name: String, _ draft: DestinationDraft) -> Snapshotter.Surface {
+            .init(name: name, make: {
+                let host = NSHostingController(rootView: DestinationForm(model: sample(folder.appendingPathComponent(name)), draft: draft))
+                let w = StillWindow(contentViewController: host)
+                w.title = CamApp.name
+                return w
+            })
+        }
+        return [
+            pane("camera", "Camera"),
+            pane("editor-crop", "Editor"),
+            pane("editor-masks", "Editor") { $0.editor.tool = .mask; $0.editor.selectedMask = $0.editor.edit.masks.first?.id },
+            pane("editor-logo", "Editor") { $0.editor.tool = .logo },
+            pane("triggers", "Triggers"),
+            pane("destinations", "Destinations"),
+            form("destination-form", DestinationDraft(destinations[0], secrets: DestinationSecrets(headers: [headerID: "example value"]))),
+            pane("history", "History"),
+            pane("api", "API"),
+            pane("about", "About"),
+        ]
+    }
+
+    /// Looks active but never takes the focus: a focused text field starts AutoFill, which can open a window of its own.
+    private final class StillWindow: NSWindow {
+        override func constrainFrameRect(_ frameRect: NSRect, to screen: NSScreen?) -> NSRect { frameRect }
+        override var canBecomeKey: Bool { false }
+        override var canBecomeMain: Bool { false }
+        override func makeFirstResponder(_ responder: NSResponder?) -> Bool { false }
+        @objc func _hasActiveAppearance() -> Bool { true }
+        @objc func _hasActiveAppearanceIgnoringKeyFocus() -> Bool { true }
+        @objc func _hasKeyAppearance() -> Bool { true }
+        @objc func _hasActiveControls() -> Bool { true }
+        @objc func hasKeyAppearance() -> Bool { true }
+    }
+
+    private static let headerID = UUID()
+    private static let destinations = [
+        Destination(name: "Workshop log", url: "https://api.example.com/v1/images", headers: [HeaderName(id: headerID, name: "Authorization")],
+                    encoding: Encoding(format: .avif, quality: 0.6)),
+        Destination(name: "Print monitor", url: "http://printer.local:8080/snapshot", method: .put, body: .raw, onFailure: .drop),
+    ]
+
+    private static func sample(_ folder: URL) -> AppModel {
+        let camera = CameraInfo(id: "sample", name: "Studio Webcam", formats: [CaptureFormat(kind: .video, width: 1920, height: 1080)])
+        let model = AppModel(.init(support: folder, store: MemoryStore(), source: { _ in SyntheticFrameSource() }, cameras: { [camera] }, access: { .granted }, live: false))
+        model.settings.cameraID = camera.id
+        model.settings.format = camera.formats[0]
+        model.settings.timerOn = true
+        model.settings.cronOn = true
+        model.settings.shortcut = Shortcut(keyCode: 1, modifiers: 0x1800)
+        model.settings.destinations = destinations
+        model.settings.httpOn = true
+        model.settings.mcpOn = true
+        let bench = Bench.image(width: 1920, height: 1080)
+        if let logo = Bench.logo(), let png = try? Pipeline.encode(logo, Encoding(format: .png)) { try? model.setLogo(png) }
+        let crop = UnitRect(x: 0.07, y: 0.1, width: 0.84, height: 0.82)
+        model.editor.edit = Edit(crop: crop, masks: [Mask(rect: UnitRect(x: 0.61, y: 0.17, width: 0.2, height: 0.26))],
+                                 logo: LogoPlacement(x: 0.035, y: 0.05, width: 0.17))
+        model.sample(frame: bench, records: records(folder, bench, model.editor.edit, model.logo))
+        model.api.pretend(.running(port: model.settings.port), token: "sample")
+        return model
+    }
+
+    private static func records(_ folder: URL, _ frame: CGImage, _ edit: Edit, _ logo: CGImage?) -> [CaptureRecord] {
+        let history = folder.appendingPathComponent("history")
+        try? FileManager.default.createDirectory(at: history, withIntermediateDirectories: true)
+        let size = edit.crop.pixels(width: frame.width, height: frame.height)
+        let start = Calendar.current.date(from: DateComponents(year: 2026, month: 12, day: 28, hour: 14, minute: 35))!
+        let plans: [(Double, CamCore.Trigger, Delivery, Delivery)] = [
+            (0, .timer, Delivery(.sending), Delivery(.sent, detail: "HTTP 200", attempts: 1)),
+            (300, .timer, Delivery(.queued, detail: "HTTP 503", attempts: 2, next: start.addingTimeInterval(12)), Delivery(.sent, detail: "HTTP 200", attempts: 1)),
+            (600, .http, Delivery(.sent, detail: "HTTP 201", attempts: 1), Delivery(.failed, detail: "Can't connect", attempts: 1)),
+            (900, .timer, Delivery(.sent, detail: "HTTP 201", attempts: 1), Delivery(.sent, detail: "HTTP 200", attempts: 1)),
+        ]
+        let small = (try? Pipeline.render(frame, edit: edit, logo: logo)).flatMap { Pipeline.thumbnail($0) }.flatMap { try? Pipeline.encode($0, Encoding()) }
+        return plans.map { ago, trigger, a, b in
+            let r = CaptureRecord(taken: start.addingTimeInterval(-ago), trigger: trigger, width: Int(size.width), height: Int(size.height),
+                                  sends: zip(destinations, [a, b]).map { .init(destination: $0.id, name: $0.title, delivery: $1) })
+            try? small?.write(to: history.appendingPathComponent("\(r.id.uuidString).jpg"))
+            return r
+        }
+    }
+}
+
+extension AppModel {
+    /// Fills in what a camera and time would. For screenshots.
+    func sample(frame: CGImage, records: [CaptureRecord]) { load(frame, records) }
+}
+
+/// A workbench seen by a webcam, drawn in code.
+private enum Bench {
+    private static func draw(_ w: Int, _ h: Int, _ body: (CGContext) -> Void) -> CGImage? {
+        guard let c = CGContext(data: nil, width: w, height: h, bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpace(name: CGColorSpace.sRGB)!,
+                                bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return nil }
+        body(c)
+        return c.makeImage()
+    }
+
+    private static func box(_ c: CGContext, _ x: Double, _ y: Double, _ w: Double, _ h: Double, _ r: Double, _ rgb: (Double, Double, Double)) {
+        c.setFillColor(CGColor(srgbRed: rgb.0, green: rgb.1, blue: rgb.2, alpha: 1))
+        c.addPath(CGPath(roundedRect: CGRect(x: x, y: y, width: w, height: h), cornerWidth: r, cornerHeight: r, transform: nil))
+        c.fillPath()
+    }
+
+    static func image(width: Int, height: Int) -> CGImage {
+        draw(width, height) { c in
+            c.scaleBy(x: Double(width) / 1920, y: Double(height) / 1080)
+            box(c, 0, 0, 1920, 1080, 0, (0.78, 0.76, 0.72))
+            box(c, 0, 0, 1920, 330, 0, (0.55, 0.42, 0.30))
+            box(c, 0, 318, 1920, 14, 0, (0.40, 0.30, 0.21))
+            // Pegboard with tools.
+            box(c, 180, 560, 900, 420, 12, (0.63, 0.61, 0.57))
+            for i in 0..<17 { for j in 0..<8 { box(c, 210 + Double(i) * 52, 584 + Double(j) * 50, 8, 8, 4, (0.45, 0.43, 0.40)) } }
+            for (i, x) in [280.0, 380, 480].enumerated() {
+                box(c, x, 640, 16, 200, 6, (0.80, 0.80, 0.80))
+                box(c, x - 14, 820, 44, 110, 14, [(0.75, 0.25, 0.18), (0.18, 0.38, 0.55), (0.24, 0.45, 0.30)][i])
+            }
+            box(c, 640, 760, 320, 26, 8, (0.35, 0.36, 0.38))
+            box(c, 640, 700, 60, 146, 10, (0.35, 0.36, 0.38))
+            // The screen worth masking.
+            box(c, 1170, 610, 390, 290, 14, (0.12, 0.13, 0.14))
+            box(c, 1190, 632, 350, 246, 4, (0.86, 0.90, 0.93))
+            for i in 0..<6 { box(c, 1214, 830 - Double(i) * 32, [240, 290, 180, 270, 210, 130][i], 12, 6, (0.45, 0.52, 0.58)) }
+            box(c, 1340, 560, 50, 54, 0, (0.2, 0.2, 0.21))
+            // Printer.
+            box(c, 420, 230, 470, 60, 10, (0.17, 0.18, 0.19))
+            box(c, 430, 280, 34, 340, 6, (0.24, 0.25, 0.26))
+            box(c, 846, 280, 34, 340, 6, (0.24, 0.25, 0.26))
+            box(c, 420, 596, 470, 40, 8, (0.17, 0.18, 0.19))
+            box(c, 600, 500, 90, 100, 8, (0.30, 0.31, 0.33))
+            box(c, 540, 290, 210, 90, 6, (0.90, 0.45, 0.16))
+            box(c, 580, 380, 130, 80, 6, (0.90, 0.45, 0.16))
+            // Mug and notebook.
+            box(c, 1120, 210, 130, 170, 18, (0.92, 0.91, 0.88))
+            box(c, 1340, 190, 330, 40, 6, (0.25, 0.30, 0.38))
+            box(c, 1350, 230, 310, 14, 2, (0.95, 0.94, 0.90))
+        }!
+    }
+
+    static func logo() -> CGImage? {
+        draw(600, 200) { c in
+            box(c, 0, 0, 600, 200, 40, (0.10, 0.11, 0.12))
+            c.setStrokeColor(CGColor(srgbRed: 1, green: 1, blue: 1, alpha: 1))
+            c.setLineWidth(14)
+            c.strokeEllipse(in: CGRect(x: 44, y: 50, width: 100, height: 100))
+            box(c, 84, 90, 20, 20, 10, (1, 1, 1))
+            let text = NSAttributedString(string: "BENCH 4", attributes: [.font: NSFont.systemFont(ofSize: 84, weight: .semibold), .foregroundColor: NSColor.white])
+            NSGraphicsContext.saveGraphicsState()
+            NSGraphicsContext.current = NSGraphicsContext(cgContext: c, flipped: false)
+            text.draw(at: CGPoint(x: 178, y: 48))
+            NSGraphicsContext.restoreGraphicsState()
+        }
+    }
+}

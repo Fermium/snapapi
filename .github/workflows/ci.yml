@@ -25,7 +25,9 @@ jobs:
     with:
       slug: cam-to-api
       kit-ref: v0.4.5
-      smoke: swift run --package-path .build/checkouts/fermium-kit copycheck Sources
+      smoke: |
+        swift run --package-path .build/checkouts/fermium-kit copycheck Sources
+        "build/Cam to API.app/Contents/Helpers/camtoapi" --version
     secrets: inherit
     permissions:
       contents: read
