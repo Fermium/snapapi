@@ -61,6 +61,13 @@ public final class MemoryStore: SecretStore {
     public func write(_ data: Data?, _ account: String) throws { items.withLock { $0[account] = data } }
 }
 
+/// Runs slow or blocking work on a thread of its own. Swift's shared threads are few, and all tasks need them.
+func blocking<T: Sendable>(_ work: @escaping @Sendable () throws -> T) async throws -> T {
+    try await withCheckedThrowingContinuation { continuation in
+        DispatchQueue.global(qos: .userInitiated).async { continuation.resume(with: Result { try work() }) }
+    }
+}
+
 /// Reads each destination's secrets once and keeps them in memory, off the main thread.
 public actor Vault {
     private let store: SecretStore
@@ -68,12 +75,6 @@ public actor Vault {
     private static let tokenAccount = "api-token"
 
     public init(store: SecretStore) { self.store = store }
-
-    private nonisolated func blocking<T: Sendable>(_ work: @escaping @Sendable () throws -> T) async throws -> T {
-        try await withCheckedThrowingContinuation { continuation in
-            DispatchQueue.global(qos: .userInitiated).async { continuation.resume(with: Result { try work() }) }
-        }
-    }
 
     public func secrets(for destination: Destination) async throws -> DestinationSecrets {
         if let hit = cache[destination.id] { return hit }

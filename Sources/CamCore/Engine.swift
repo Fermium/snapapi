@@ -119,16 +119,17 @@ public actor Engine {
         do {
             let frame = try await source.frame(FrameRequest(cameraID: s.cameraID, format: s.format, keepOn: keepOn))
             onFrame(frame)
-            let image = try Pipeline.render(frame, edit: s.edit, logo: setup.logo)
+            let image = try await blocking { try Pipeline.render(frame, edit: s.edit, logo: setup.logo) }
             let record = CaptureRecord(trigger: trigger, width: image.width, height: image.height,
                                        sends: s.destinations.map { .init(destination: $0.id, name: $0.title, delivery: Delivery(.sending)) })
-            let thumbnail = Pipeline.thumbnail(image).flatMap { try? Pipeline.encode($0, Encoding(quality: 0.7)) }
+            let thumbnail = try? await blocking { try Pipeline.thumbnail(image).map { try Pipeline.encode($0, Encoding(quality: 0.7)) } }
             await history.add(record, thumbnail: thumbnail)
             AppLog.info("camera", "\(trigger.rawValue): \(image.width) x \(image.height), \(s.destinations.count) destinations")
 
             var encoded: [Encoding: Data] = [:]
             for d in s.destinations {
-                let data = encoded[d.encoding.key] ?? (try? Pipeline.encode(image, d.encoding))
+                var data = encoded[d.encoding.key]
+                if data == nil { data = try? await blocking { try Pipeline.encode(image, d.encoding) } }
                 guard let data else {
                     AppLog.error("camera", "can't encode \(d.encoding.format.title) for \(d.title)")
                     await history.update(record.id, d.id, Delivery(.failed, detail: "Can't encode \(d.encoding.format.title)"))

@@ -146,11 +146,15 @@ actor FakeCamera: FrameSource {
         }
         try server.start()
         #expect(try FileManager.default.attributesOfItem(atPath: url.path)[.posixPermissions] as? Int == 0o600)
-        #expect(CommandLineTool.run(["token"]) { try ControlSocket.call($0, at: url) } == .init(out: "abc"))
-        #expect(CommandLineTool.run(["snap"]) { try ControlSocket.call($0, at: url) } == .init(err: "No camera found", code: 1))
+        /// The command blocks while it waits, as it may in its own process. Here that would hold one of the few shared threads.
+        func command(_ arguments: String...) async throws -> CommandLineTool.Output {
+            try await blocking { CommandLineTool.run(arguments) { try ControlSocket.call($0, at: url) } }
+        }
+        #expect(try await command("token") == .init(out: "abc"))
+        #expect(try await command("snap") == .init(err: "No camera found", code: 1))
         #expect(throws: ControlSocket.Failure.alreadyRunning) { try ControlServer(url: url) { _ in ControlReply() }.start() }
         server.stop()
-        #expect(CommandLineTool.run(["status"]) { try ControlSocket.call($0, at: url) }.code == 3)
+        #expect(try await command("status").code == 3)
         // A socket file left by a crash doesn't stop the next start.
         FileManager.default.createFile(atPath: url.path, contents: nil)
         let again = ControlServer(url: url) { _ in ControlReply(result: "{}") }

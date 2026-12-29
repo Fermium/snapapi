@@ -2,6 +2,7 @@ import CoreGraphics
 import Foundation
 import Network
 import os
+import Testing
 @testable import CamCore
 
 /// A real HTTP server on 127.0.0.1 that answers from a script.
@@ -150,4 +151,21 @@ actor Reports {
     func add(_ c: UUID, _ d: UUID, _ x: Delivery) { all.append((c, d, x)) }
     func last(_ capture: UUID) -> Delivery? { all.last { $0.capture == capture }?.delivery }
     func states(_ capture: UUID) -> [Delivery.State] { all.filter { $0.capture == capture }.map(\.delivery.state) }
+}
+
+/// CI minutes on a Mac are expensive, and a stuck run would last until the job's own limit. This stops it after 3 minutes
+/// and prints what every thread was doing. It is a plain thread, so it works even when Swift's shared threads are stuck.
+@Suite struct Watchdog {
+    @Test func startsForTheWholeRun() {
+        Thread.detachNewThread {
+            Thread.sleep(forTimeInterval: 180)
+            FileHandle.standardError.write(Data("error: the tests are stuck, stopping\n".utf8))
+            let sample = Process()
+            sample.executableURL = URL(fileURLWithPath: "/usr/bin/sample")
+            sample.arguments = ["\(getpid())", "1", "-mayDie"]
+            try? sample.run()
+            Thread.sleep(forTimeInterval: 15)
+            _exit(1)
+        }
+    }
 }
