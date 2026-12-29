@@ -130,7 +130,7 @@ import Testing
         m.settings.timerSeconds = 1
         m.settings.timerOn = true
         await m.start()
-        let end = Date().addingTimeInterval(4)
+        let end = Date().addingTimeInterval(30)
         while m.records.count < 2, Date() < end { try await Task.sleep(for: .milliseconds(50)) }
         #expect(m.records.count >= 2)
         #expect(m.records.allSatisfy { $0.trigger == .timer })

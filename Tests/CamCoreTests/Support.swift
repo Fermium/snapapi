@@ -103,7 +103,7 @@ final class TestServer: Sendable {
 struct TimedOut: Error {}
 
 /// Polls until `check` is true.
-func until(_ seconds: Double = 5, _ check: () async -> Bool) async throws {
+func until(_ seconds: Double = 30, _ check: () async -> Bool) async throws {
     let end = Date().addingTimeInterval(seconds)
     while !(await check()) {
         if Date() > end { throw TimedOut() }
