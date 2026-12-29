@@ -49,6 +49,9 @@ public struct Destination: Codable, Hashable, Sendable, Identifiable {
     public var parameters: [HeaderName]
     /// The form fields its templates use, to notice when one is gone without reading the Keychain.
     public var formKeys: [String]
+    /// Whether the URL has a query and which rows have a value, so that can be shown without reading the Keychain.
+    public var hasQuery: Bool
+    public var valued: Set<UUID>
     public var timeout: Double
     public var encoding: Encoding
     public var onFailure: FailurePolicy
@@ -58,7 +61,7 @@ public struct Destination: Codable, Hashable, Sendable, Identifiable {
     public static let folderFileName = "{datetime:yyyy-MM-dd_HH-mm-ss}"
 
     public init(id: UUID = UUID(), kind: DestinationKind = .url, name: String = "", folder: String = "", fileName: String = "", url: String = "", method: HTTPMethod = .post, body: BodyKind = .multipart,
-                fieldName: String = "file", headers: [HeaderName] = [], parameters: [HeaderName] = [], formKeys: [String] = [], timeout: Double = 30, encoding: Encoding = Encoding(),
+                fieldName: String = "file", headers: [HeaderName] = [], parameters: [HeaderName] = [], formKeys: [String] = [], hasQuery: Bool = false, valued: Set<UUID> = [], timeout: Double = 30, encoding: Encoding = Encoding(),
                 onFailure: FailurePolicy = .queue, maxRetryTime: Double = 3600) {
         self.id = id
         self.kind = kind
@@ -72,6 +75,8 @@ public struct Destination: Codable, Hashable, Sendable, Identifiable {
         self.headers = headers
         self.parameters = parameters
         self.formKeys = formKeys
+        self.hasQuery = hasQuery
+        self.valued = valued
         self.timeout = timeout
         self.encoding = encoding
         self.onFailure = onFailure
@@ -93,6 +98,8 @@ public struct Destination: Codable, Hashable, Sendable, Identifiable {
                   headers: try c.decodeIfPresent([HeaderName].self, forKey: .headers) ?? d.headers,
                   parameters: try c.decodeIfPresent([HeaderName].self, forKey: .parameters) ?? d.parameters,
                   formKeys: try c.decodeIfPresent([String].self, forKey: .formKeys) ?? d.formKeys,
+                  hasQuery: try c.decodeIfPresent(Bool.self, forKey: .hasQuery) ?? d.hasQuery,
+                  valued: try c.decodeIfPresent(Set<UUID>.self, forKey: .valued) ?? d.valued,
                   timeout: try c.decodeIfPresent(Double.self, forKey: .timeout) ?? d.timeout,
                   encoding: try c.decodeIfPresent(Encoding.self, forKey: .encoding) ?? d.encoding,
                   onFailure: try c.decodeIfPresent(FailurePolicy.self, forKey: .onFailure) ?? d.onFailure,
@@ -220,6 +227,15 @@ public struct DestinationDraft: Hashable, Sendable {
         values = secrets.headers.merging(secrets.parameters) { a, _ in a }
     }
 
+    /// Forgets every value when the URL now points to another server. For callers that may not see the values:
+    /// they could otherwise have them sent to a server of their own.
+    public mutating func dropValuesIfServerChanged(from old: Destination) {
+        guard DestinationSecrets.server(of: url) != DestinationSecrets.server(of: old.url) else { return }
+        values = [:]
+        // The query of the old address. A new one given with the new address stays.
+        if url.hasPrefix(old.url) { url = old.url }
+    }
+
     /// Splits the draft into what goes in settings.json and what goes in the Keychain. `formKeys` are the fields the form has now.
     public func validated(formKeys: Set<String> = []) throws(DestinationProblem) -> (Destination, DestinationSecrets) {
         var d = destination, used: [String] = []
@@ -233,7 +249,7 @@ public struct DestinationDraft: Hashable, Sendable {
         if d.kind == .folder {
             guard d.folder.hasPrefix("/") else { throw .folder }
             guard !d.fileName.isEmpty, !d.fileName.hasSuffix("/") else { throw .fileName }
-            (d.url, d.headers, d.parameters) = ("", [], [])
+            (d.url, d.headers, d.parameters, d.hasQuery, d.valued) = ("", [], [], false, [])
             d.formKeys = Array(Set(used)).sorted()
             return (d, DestinationSecrets())
         }
@@ -274,6 +290,8 @@ public struct DestinationDraft: Hashable, Sendable {
             parameters[parameter.id] = value
         }
         d.formKeys = Array(Set(used)).sorted()
+        d.hasQuery = parts.query?.isEmpty == false
+        d.valued = Set(headers.merging(parameters) { a, _ in a }.filter { !$0.value.isEmpty }.keys)
         return (d, DestinationSecrets(server: server, query: parts.query?.isEmpty == false ? parts.query : nil, headers: headers, parameters: parameters))
     }
 

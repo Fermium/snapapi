@@ -177,6 +177,16 @@ public actor Engine {
         await dispatch(shot)
     }
 
+    /// The finished picture, for a caller that keeps it. It isn't sent, counted or kept in the history, and no form opens.
+    public func picture() async throws -> CGImage {
+        try await inTurn {
+            let setup = await self.setup(), s = setup.settings
+            let frame = try await self.source.frame(FrameRequest(cameraID: s.cameraID, format: s.format))
+            self.onFrame(frame)
+            return try await blocking { try Pipeline.render(frame, edit: s.edit, logo: setup.logo) }
+        }
+    }
+
     /// A frame for the editor, sent nowhere.
     public func preview() async throws -> CGImage {
         try await inTurn {

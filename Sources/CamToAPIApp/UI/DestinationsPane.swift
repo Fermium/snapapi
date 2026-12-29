@@ -10,7 +10,7 @@ struct DestinationsPane: View {
     @State private var problem: String?
 
     var body: some View {
-        PaneForm {
+        PaneForm(isLong: model.settings.destinations.count > 9) {
             Section {
                 ForEach(model.settings.destinations) { row($0) }
                 if model.settings.destinations.isEmpty { Text("No destinations").foregroundStyle(.secondary) }
@@ -94,7 +94,7 @@ struct DestinationForm: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            PaneForm {
+            PaneForm(isLong: !isFolder) {
                 if isFolder { folderPlace } else { urlPlace }
                 if !isFolder { request }
                 image

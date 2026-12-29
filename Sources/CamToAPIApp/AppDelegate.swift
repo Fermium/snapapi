@@ -11,7 +11,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var model: AppModel!
     private var camera: CameraSource?
     private var control: ControlServer?
-    private var events: SnapshotEvents?
     private var settings: SettingsWindow!
 
     func applicationDidFinishLaunching(_ notification: Notification) {
@@ -44,13 +43,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
         AppLog.info("app", "\(CamApp.name) \(CamApp.version) started")
 
-        events = SnapshotEvents(commands: commands)
-        events?.install()
         NSApp.mainMenu = Self.mainMenu()
 
         // Updates need the feed's public key, which the first release adds to Info.plist.
         let updater = Bundle.main.object(forInfoDictionaryKey: "SUPublicEDKey") == nil ? nil : SparkleUpdater(live: true)
         settings = SettingsWindow(panes: Panes.all(model, updater: updater), title: CamApp.name)
+        Script.model = model
+        Script.showSettings = { [weak self] pane in
+            self?.model.refreshCameras()
+            self?.settings.show(pane: pane)
+        }
 
         statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
         let menu = NSMenu()
@@ -92,7 +94,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
         control?.stop()
-        events?.remove()
         camera?.shutDown()
         Task {
             await model.stop()

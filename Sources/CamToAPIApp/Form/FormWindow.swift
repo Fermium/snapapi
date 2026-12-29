@@ -66,6 +66,8 @@ final class FormController: NSObject, NSTextFieldDelegate, NSWindowDelegate {
         fields.orientation = .vertical
         fields.alignment = .leading
         fields.spacing = 16
+        // Room for focus rings, inside what scrolls: a scroll view cancels a margin around it.
+        fields.edgeInsets = NSEdgeInsets(top: 4, left: 8, bottom: 4, right: 8)
         for (i, field) in form.fields.enumerated() {
             let row = FormRow(field, value: request.values[field.key] ?? field.start, canScan: scanner != nil)
             row.text?.delegate = self
@@ -73,7 +75,7 @@ final class FormController: NSObject, NSTextFieldDelegate, NSWindowDelegate {
             row.onKey = { [weak self] key in self?.pressed(key, in: i) ?? false }
             rows.append(row)
             fields.addArrangedSubview(row)
-            row.widthAnchor.constraint(equalTo: fields.widthAnchor).isActive = true
+            row.widthAnchor.constraint(equalTo: fields.widthAnchor, constant: -16).isActive = true
         }
 
         cancelButton.press = { [weak self] in self?.cancel() }
@@ -109,14 +111,14 @@ final class FormController: NSObject, NSTextFieldDelegate, NSWindowDelegate {
             picture.leadingAnchor.constraint(equalTo: content.leadingAnchor, constant: margin),
             picture.trailingAnchor.constraint(equalTo: content.trailingAnchor, constant: -margin),
             picture.heightAnchor.constraint(equalToConstant: 160),
-            scroll.topAnchor.constraint(equalTo: picture.bottomAnchor, constant: 20),
-            scroll.leadingAnchor.constraint(equalTo: content.leadingAnchor, constant: margin - 4),
-            scroll.trailingAnchor.constraint(equalTo: content.trailingAnchor, constant: -margin + 4),
+            scroll.topAnchor.constraint(equalTo: picture.bottomAnchor, constant: 16),
+            scroll.leadingAnchor.constraint(equalTo: content.leadingAnchor, constant: margin - 8),
+            scroll.trailingAnchor.constraint(equalTo: content.trailingAnchor, constant: -margin + 8),
             scroll.heightAnchor.constraint(lessThanOrEqualToConstant: 420),
             natural,
             fields.topAnchor.constraint(equalTo: clip.topAnchor),
-            fields.leadingAnchor.constraint(equalTo: clip.leadingAnchor, constant: 4),
-            fields.trailingAnchor.constraint(equalTo: clip.trailingAnchor, constant: -4),
+            fields.leadingAnchor.constraint(equalTo: clip.leadingAnchor),
+            fields.trailingAnchor.constraint(equalTo: clip.trailingAnchor),
             buttons.topAnchor.constraint(equalTo: scroll.bottomAnchor, constant: 12),
             buttons.trailingAnchor.constraint(equalTo: content.trailingAnchor, constant: -margin + 4),
             buttons.bottomAnchor.constraint(equalTo: content.bottomAnchor, constant: -12),

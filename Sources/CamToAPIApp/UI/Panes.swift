@@ -6,6 +6,8 @@ import SwiftUI
 
 @MainActor
 enum Panes {
+    static let titles = ["Camera", "Editor", "Triggers", "Form", "Destinations", "History", "API", "About"]
+
     static func all(_ model: AppModel, updater: (any UpdateControls)?) -> [SettingsPane] {
         [
             SettingsPane(title: "Camera", symbol: "web.camera") { CameraPane(model: model) },

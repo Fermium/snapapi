@@ -15,12 +15,14 @@ final class AppModel {
     private(set) var access: Access = .notAsked
     private(set) var records: [CaptureRecord] = []
     private(set) var queued: [UUID: Int] = [:]
+    private(set) var queueItems: [QueueItem] = []
     private(set) var isCameraOn = false
     private(set) var frame: CGImage?
     private(set) var logo: CGImage?
     private(set) var problem: String?
     private(set) var isTakingPreview = false
     private(set) var shortcutTaken = false
+    private(set) var isFormOpen = false
 
     @ObservationIgnored let vault: Vault
     @ObservationIgnored let history: History
@@ -28,6 +30,7 @@ final class AppModel {
     @ObservationIgnored private(set) var engine: Engine!
     @ObservationIgnored let api: APIController
     @ObservationIgnored let scanner: any BarcodeScanning
+    @ObservationIgnored private let sender: AnySender
     @ObservationIgnored let loginItem: LoginItem
     @ObservationIgnored private let counter: Counter
     @ObservationIgnored private let file: SettingsFile
@@ -69,7 +72,9 @@ final class AppModel {
         self.history = history
         editor = EditorSession(edit: settings.edit)
         scanner = parts.scanner
-        deliverer = Deliverer(folder: parts.support.appendingPathComponent("queue"), sender: AnySender(vault: vault), policy: parts.policy) {
+        let sender = AnySender(vault: vault)
+        self.sender = sender
+        deliverer = Deliverer(folder: parts.support.appendingPathComponent("queue"), sender: sender, policy: parts.policy) {
             await history.update($0, $1, $2)
         }
         listCameras = parts.cameras
@@ -114,6 +119,7 @@ final class AppModel {
         applyTimers()
         applyShortcut()
         api.apply(settings, commands: commands)
+        await noteOldValues()
     }
 
     func stop() async {
@@ -221,6 +227,7 @@ final class AppModel {
 
     private func show(_ r: [CaptureRecord]) {
         records = r
+        isFormOpen = r.contains { $0.hold == .form }
         Task { await countQueue() }
     }
 
@@ -230,9 +237,10 @@ final class AppModel {
         queued = Dictionary(grouping: r.flatMap(\.sends).filter { $0.delivery.state == .queued }, by: \.destination).mapValues(\.count)
     }
 
-    private func countQueue() async {
-        var out: [UUID: Int] = [:]
-        for d in settings.destinations { out[d.id] = await deliverer.queued(for: d.id) }
+    func countQueue() async {
+        let items = await deliverer.waiting
+        if items != queueItems { queueItems = items }
+        let out = Dictionary(grouping: items, by: \.destination).mapValues(\.count)
         if out != queued { queued = out }
     }
 
@@ -261,6 +269,8 @@ final class AppModel {
         updateLogoAspect()
         editor.edit.logo = geometry(image).initial(crop: editor.edit.crop)
     }
+
+    var logoFile: URL { file.folder.appendingPathComponent("logo.png") }
 
     func removeLogo() {
         editor.edit.logo = nil
@@ -304,9 +314,31 @@ final class AppModel {
         await deliverer.retryNow(destination.id)
     }
 
-    func delete(_ destination: Destination) {
+    func delete(_ destination: Destination) { Task { await deleteNow(destination) } }
+
+    func deleteNow(_ destination: Destination) async {
         settings.destinations.removeAll { $0.id == destination.id }
-        Task { try? await vault.save(nil, for: destination.id) }
+        try? await vault.save(nil, for: destination.id)
+    }
+
+    /// 0.1.0 didn't note which headers have a value. This looks once, in the background.
+    private func noteOldValues() async {
+        for d in settings.destinations where d.kind == .url && d.valued.isEmpty && !d.hasQuery && !d.headers.isEmpty {
+            guard let secrets = try? await vault.secrets(for: d), let i = settings.destinations.firstIndex(where: { $0.id == d.id }) else { continue }
+            settings.destinations[i].hasQuery = secrets.query != nil
+            settings.destinations[i].valued = Set(secrets.headers.filter { !$0.value.isEmpty }.keys)
+        }
+    }
+
+    /// Saves a picture for a script. A name that is taken is refused, also when it was free a moment ago.
+    func savePicture(to file: URL, _ encoding: Encoding) async throws {
+        let image = try await engine.picture()
+        try await Task.detached {
+            let data = try Pipeline.encode(image, encoding)
+            do { try data.write(to: file, options: .withoutOverwriting) } catch CocoaError.fileWriteFileExists { throw ScriptError("That file exists already") } catch {
+                throw ScriptError("Can't write the file")
+            }
+        }.value
     }
 
     // MARK: Form
@@ -340,6 +372,20 @@ final class AppModel {
     }
 
     func clearHistory() { Task { await history.clear() } }
+
+    /// Sends a drawn test picture to one destination, once and outside the queue. Returns the server's answer or the file's name.
+    func test(_ destination: Destination) async throws(CommandError) -> String {
+        guard let card = SyntheticFrameSource.quadrants(width: 640, height: 360),
+              let data = try? Pipeline.encode(card, destination.encoding) else { throw CommandError(code: "internal", message: "Can't make the test picture") }
+        var facts = exampleFacts
+        facts.id = UUID()
+        (facts.width, facts.height) = (640, 360)
+        switch await sender.send(Parcel(capture: facts.id, taken: facts.taken, format: destination.encoding.format, facts: facts), image: data, to: destination) {
+        case .sent(let status): return "HTTP \(status)"
+        case .saved(let path): return path
+        case .retry(let reason, _), .failed(let reason): throw CommandError(code: "send_failed", message: reason)
+        }
+    }
 
     // MARK: Commands
 

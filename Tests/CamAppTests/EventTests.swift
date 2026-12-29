@@ -37,6 +37,16 @@ import Testing
         #expect(seen.withLock { $0 } == ["BuBu", "Scan", "com.fermium.bubucode", "60.0", "70.0"])
     }
 
+    /// BuBuCode can answer with its own record type or with a plain record.
+    @Test func theAnswerIsReadByKeyWhateverItsType() throws {
+        let typed = result("QR text")
+        let record = try #require(typed.paramDescriptor(forKeyword: EventCode.direct)?.coerce(toDescriptorType: EventCode.code("ScRs")))
+        #expect(record.descriptorType == EventCode.code("ScRs"))
+        typed.setParam(record, forKeyword: EventCode.direct)
+        #expect(try BuBuCode.read(typed) == "QR text")
+        #expect(try BuBuCode.read(result("plain")) == "plain")
+    }
+
     @Test(arguments: [(-128, "x", ScanError.cancelled), (-1712, "x", .timedOut), (1001, "x", .busy), (1002, "Allow the camera for BuBuCode.", .refused("Allow the camera for BuBuCode")), (1000, "Broken", .refused("Broken"))])
     func itsErrorsAreUnderstood(_ number: Int, _ text: String, _ expected: ScanError) async {
         nonisolated(unsafe) let answer = reply {

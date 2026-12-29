@@ -163,7 +163,9 @@ func facts(_ form: [String: String] = [:], camera: String = "Desk Cam", width: I
         #expect(String(decoding: r.httpBody!, as: UTF8.self).contains("filename=\"snap-20261228T100000Z.jpg\""))
 
         // Saving again changes nothing, and escapes only once.
-        let (again, saved) = try DestinationDraft(d, secrets: secrets).validated()
+        var (again, saved) = try DestinationDraft(d, secrets: secrets).validated()
+        #expect(again.hasQuery && again.valued.count == 1)
+        (again.hasQuery, again.valued) = (false, [])
         #expect(again == d)
         let reread = try JSONDecoder().decode(DestinationSecrets.self, from: JSONEncoder().encode(saved))
         #expect(reread == saved && saved.headers == secrets.headers)

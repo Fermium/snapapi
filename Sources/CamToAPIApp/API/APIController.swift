@@ -86,8 +86,10 @@ final class APIController {
         return t
     }
 
-    func newToken() async {
-        guard let t = try? await vault.newAPIToken() else { return }
+    func newToken() async { try? await renewToken() }
+
+    func renewToken() async throws {
+        let t = try await vault.newAPIToken()
         token = t
         server?.state.update { $0.token = t }
     }

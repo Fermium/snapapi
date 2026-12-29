@@ -6,6 +6,14 @@ public struct Cron: Hashable, Sendable {
         case fieldCount(Int)
         case badField(String)
         case neverRuns
+
+        public var message: String {
+            switch self {
+            case .fieldCount: "Five fields: minute, hour, day, month, weekday"
+            case .badField(let field): "Can't read \(field)"
+            case .neverRuns: "This never runs"
+            }
+        }
     }
 
     public let expression: String

@@ -25,6 +25,7 @@
     <key>NSDownloadsFolderUsageDescription</key><string>Cam to API saves snapshots to the folder you chose</string>
     <key>NSRemovableVolumesUsageDescription</key><string>Cam to API saves snapshots to the folder you chose</string>
     <key>NSNetworkVolumesUsageDescription</key><string>Cam to API saves snapshots to the folder you chose</string>
+    <key>NSAppleScriptEnabled</key><true/>
     <key>OSAScriptingDefinition</key><string>CamToAPI.sdef</string>
     <key>NSAppTransportSecurity</key>
     <dict>

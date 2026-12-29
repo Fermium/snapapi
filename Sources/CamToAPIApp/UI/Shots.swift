@@ -35,6 +35,29 @@ enum Shots {
                 return w
             })
         }
+        func field(_ name: String, _ f: FormField) -> Snapshotter.Surface {
+            .init(name: name, make: {
+                let w = StillWindow(contentViewController: NSHostingController(rootView: FieldForm(model: sample(folder.appendingPathComponent(name)), field: f)))
+                w.title = CamApp.name
+                return w
+            })
+        }
+        func popup(_ name: String) -> Snapshotter.Surface {
+            .init(name: name, make: {
+                let model = sample(folder.appendingPathComponent(name))
+                let picture = (try? Pipeline.render(model.frame!, edit: model.editor.edit, logo: model.logo)) ?? model.frame!
+                let controller = FormController(FormRequest(capture: UUID(), picture: picture, form: data, values: ["sku": "4006381333931", "lot": "", "checked": "true", "grade": "A"]),
+                                                scanner: model.scanner) { _ in }
+                let content = controller.window.contentView!
+                let w = StillWindow(contentRect: controller.window.contentLayoutRect, styleMask: controller.window.styleMask, backing: .buffered, defer: false)
+                controller.window.contentView = NSView()
+                w.contentView = content
+                w.setContentSize(content.fittingSize)
+                w.title = CamApp.name
+                held.append(controller)
+                return w
+            })
+        }
         return [
             pane("camera", "Camera"),
             pane("editor-crop", "Editor"),
@@ -42,7 +65,11 @@ enum Shots {
             pane("editor-logo", "Editor") { $0.editor.tool = .logo },
             pane("triggers", "Triggers"),
             pane("destinations", "Destinations"),
-            form("destination-form", DestinationDraft(destinations[0], secrets: DestinationSecrets(headers: [headerID: "example value"]))),
+            form("template-editing", DestinationDraft(destinations[0], secrets: DestinationSecrets(query: "lot={form.lot}", headers: [headerID: "example value"], parameters: [parameterID: "{camera} {resolution}"]))),
+            form("folder-destination", DestinationDraft(destinations[2])),
+            pane("form", "Form"),
+            field("form-field", data.fields[3]),
+            popup("popup"),
             pane("history", "History"),
             pane("api", "API"),
             pane("about", "About"),
@@ -62,11 +89,20 @@ enum Shots {
         @objc func hasKeyAppearance() -> Bool { true }
     }
 
-    private static let headerID = UUID()
+    private static let headerID = UUID(), parameterID = UUID()
+    private static var held: [FormController] = []
+    private static let data = FormSettings(on: true, fields: [
+        FormField(label: "Part number", key: "sku", required: true, fromBuBuCode: true),
+        FormField(label: "Lot", key: "lot"),
+        FormField(label: "Checked", key: "checked", type: .toggle, defaultValue: "true"),
+        FormField(label: "Grade", key: "grade", type: .choice, required: true, options: ["A", "B", "Rework"]),
+    ])
     private static let destinations = [
-        Destination(name: "Workshop log", url: "https://api.example.com/v1/images", headers: [HeaderName(id: headerID, name: "Authorization")],
+        Destination(name: "Workshop log", fileName: "{form.sku}_{counter}", url: "https://api.example.com/v1/parts/{form.sku}", headers: [HeaderName(id: headerID, name: "Authorization")],
+                    parameters: [HeaderName(id: parameterID, name: "source")], formKeys: ["sku"],
                     encoding: Encoding(format: .avif, quality: 0.6)),
         Destination(name: "Print monitor", url: "http://printer.local:8080/snapshot", method: .put, body: .raw, onFailure: .drop),
+        Destination(kind: .folder, folder: NSHomeDirectory() + "/Pictures/Workshop", fileName: "{date}/{form.sku}_{time}", formKeys: ["sku"], encoding: Encoding(format: .webp)),
     ]
 
     private static func sample(_ folder: URL) -> AppModel {
@@ -78,6 +114,7 @@ enum Shots {
         model.settings.cronOn = true
         model.settings.shortcut = Shortcut(keyCode: 1, modifiers: 0x1800)
         model.settings.destinations = destinations
+        model.settings.form = data
         model.settings.httpOn = true
         model.settings.mcpOn = true
         let bench = Bench.image(width: 1920, height: 1080)
@@ -102,7 +139,8 @@ enum Shots {
             (900, .timer, Delivery(.sent, detail: "HTTP 201", attempts: 1), Delivery(.sent, detail: "HTTP 200", attempts: 1)),
         ]
         let small = (try? Pipeline.render(frame, edit: edit, logo: logo)).flatMap { Pipeline.thumbnail($0) }.flatMap { try? Pipeline.encode($0, Encoding()) }
-        return plans.map { ago, trigger, a, b in
+        let skipped = CaptureRecord(taken: start.addingTimeInterval(40), trigger: .shortcut, width: 0, height: 0, sends: [], hold: .skipped, skips: 2)
+        return [skipped] + plans.map { ago, trigger, a, b in
             let r = CaptureRecord(taken: start.addingTimeInterval(-ago), trigger: trigger, width: Int(size.width), height: Int(size.height),
                                   sends: zip(destinations, [a, b]).map { .init(destination: $0.id, name: $0.title, delivery: $1) })
             try? small?.write(to: history.appendingPathComponent("\(r.id.uuidString).jpg"))

@@ -10,4 +10,4 @@ Nothing has been released yet. Releases work as in [fermium-kit](https://github.
 4. Try the workflow by hand: it runs dry, publishing nothing.
 5. The release copies `packaging/homebrew/cam-to-api.rb` to the tap.
 
-`Resources/CamToAPI.entitlements` has the camera, which the hardened runtime needs.
+`Resources/CamToAPI.entitlements` has the camera and Apple events, which the hardened runtime needs.

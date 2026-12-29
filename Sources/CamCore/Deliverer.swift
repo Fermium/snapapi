@@ -115,6 +115,14 @@ public actor Deliverer {
 
     public var queued: Int { items.count }
     public func queued(for destination: UUID) -> Int { items.count { $0.destination == destination } }
+    public var waiting: [QueueItem] { items.sorted { $0.queued < $1.queued } }
+
+    /// Throws away what is waiting, for one destination or for all.
+    public func clear(_ destination: UUID? = nil) async {
+        let gone = items.filter { destination == nil || $0.destination == destination }
+        for item in gone { take(item.id) }
+        for item in gone { await report(item.parcel.capture, item.destination, Delivery(.dropped, detail: "Queue cleared", attempts: item.attempts)) }
+    }
 
     /// Reads the queue left by the last run and carries on. Waits that hadn't passed still count.
     public func start(_ destinations: [Destination]) async {
@@ -255,6 +263,7 @@ public actor Deliverer {
                 lanes[id]?.failures = 0
                 lanes[id]?.pausedUntil = nil
                 let detail = switch outcome { case .sent(let status): "HTTP \(status)"; case .saved(let path): path; default: "" }
+                // Even if the queue was cleared meanwhile: the server has it.
                 await sent(item.parcel, destination, detail, attempts: item.attempts)
             case .failed(let reason):
                 // The server answered, so the lane is fine: only this image is refused.

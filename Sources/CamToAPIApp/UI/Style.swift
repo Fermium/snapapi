@@ -56,13 +56,18 @@ struct IconButton: View {
 }
 
 /// The grouped form every pane but the editor uses.
+/// As tall as its content, unless it is long: then it scrolls, so the buttons under it stay on a small screen.
 struct PaneForm<Content: View>: View {
+    var isLong = false
     @ViewBuilder var content: Content
+
+    static var longHeight: CGFloat { 600 }
 
     var body: some View {
         Form { content }
             .formStyle(.grouped)
             .frame(width: Style.paneWidth)
+            .frame(height: isLong ? Self.longHeight : nil)
             .fixedSize(horizontal: false, vertical: true)
     }
 }

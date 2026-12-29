@@ -8,7 +8,7 @@ struct FormPane: View {
     @State private var deleting: FormField?
 
     var body: some View {
-        PaneForm {
+        PaneForm(isLong: model.settings.form.fields.count > 8) {
             Section {
                 Toggle("Ask for data", isOn: $model.settings.form.on).tint(Style.accent)
             } footer: { Note("A form opens with each snapshot, which is sent when you save it") }
@@ -88,7 +88,7 @@ struct FieldForm: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            PaneForm {
+            PaneForm(isLong: field.type == .choice && options.count > 6) {
                 Section {
                     TextField("Label", text: Binding(get: { field.label }, set: {
                         field.label = $0

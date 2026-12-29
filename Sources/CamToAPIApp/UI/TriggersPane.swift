@@ -51,13 +51,7 @@ struct TriggersPane: View {
         do {
             guard let next = try Cron(model.settings.cron).next(after: Date()) else { return Note("This never runs", isProblem: true) }
             return Note("Next \(next.formatted(.dateTime.weekday().day().month().hour().minute()))")
-        } catch {
-            switch error {
-            case .fieldCount: return Note("Five fields: minute, hour, day, month, weekday", isProblem: true)
-            case .badField(let f): return Note("Can't read \(f)", isProblem: true)
-            case .neverRuns: return Note("This never runs", isProblem: true)
-            }
-        }
+        } catch { return Note(error.message, isProblem: true) }
     }
 }
 
