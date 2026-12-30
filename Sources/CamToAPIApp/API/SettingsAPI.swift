@@ -42,6 +42,12 @@ extension CamAPI {
         Field("scan", .boolean("A text field with a BuBuCode scan button")), Field("position", .integer("Its place in the form, from 1", min: 1)),
     ]
 
+    private static let savedFormFields: [Field] = {
+        var all: [Field] = [Field("id", .string())]
+        all.append(contentsOf: formFields)
+        return all
+    }()
+
     private static func body(_ fields: [Field], _ example: JSONValue) -> [Content] { [Content(mediaType: "application/json", schema: .object(fields), example: example)] }
 
     static let settingsEndpoints: [Endpoint] = {
@@ -78,7 +84,7 @@ extension CamAPI {
             Field("cameras", .array(.object([Field("id", .string()), Field("name", .string()), Field("formats", .array(.string()))])), required: true),
             Field("crop", area, required: true), Field("masks", .array(area), required: true), Field("logo", .boolean("Whether there is a logo"), required: true), Field("logo_position", .array(.number())),
             Field("timer_on", .boolean(), required: true), Field("timer_seconds", .number(), required: true), Field("schedule_on", .boolean(), required: true), Field("cron", .string(), required: true),
-            Field("shortcut", .string(nullable: true), required: true), Field("form_on", .boolean(), required: true), Field("form_fields", .array(.object([Field("id", .string())] + formFields)), required: true),
+            Field("shortcut", .string(nullable: true), required: true), Field("form_on", .boolean(), required: true), Field("form_fields", .array(.object(savedFormFields)), required: true),
             Field("show_snapshots", .boolean(), required: true), Field("start_at_login", .boolean(), required: true),
             Field("http_on", .boolean(), required: true), Field("mcp_on", .boolean(), required: true), Field("port", .integer(), required: true),
             Field("changes", .string("Whether agents may change settings", values: SettingsGrant.allCases.map(\.rawValue)), required: true), Field("changes_until", .string("ISO 8601 time", format: "date-time", nullable: true), required: true),
@@ -127,20 +133,52 @@ extension AppModel {
         loginItem.refresh()
         let s = settings
         func name(_ f: CaptureFormat) -> String { "\(f.width)x\(f.height) \(f.kind.rawValue)" }
-        return .object([
-            ("camera", .string(s.cameraID == nil ? "automatic" : camera?.name ?? s.cameraName ?? "")), ("format", .string(s.format.map(name) ?? "automatic")),
-            ("cameras", .array(cameras.map { .object([("id", .string($0.id)), ("name", .string($0.name)), ("formats", .array($0.formats.map { .string(name($0)) }))]) })),
-            ("crop", Self.numbers(list(s.edit.crop))), ("masks", .array(s.edit.masks.map { Self.numbers(list($0.rect)) })), ("logo", .bool(logo != nil)),
-            ("logo_position", s.edit.logo.map { Self.numbers([$0.x, $0.y, $0.width]) } ?? .null),
-            ("timer_on", .bool(s.timerOn)), ("timer_seconds", .number(s.timerSeconds)), ("schedule_on", .bool(s.cronOn)), ("cron", .string(s.cron)),
-            ("shortcut", s.shortcut.map { .string(KeyNames.text($0)) } ?? .null), ("form_on", .bool(s.form.on)),
-            ("form_fields", .array(s.form.fields.enumerated().map { i, f in
-                .object([("id", .string(f.id.uuidString.lowercased())), ("label", .string(f.label)), ("key", .string(f.key)), ("type", .string(f.type.rawValue)), ("required", .bool(f.isRequired)),
-                         ("default_value", .string(f.start)), ("options", .array(f.options.map { .string($0) })), ("scan", .bool(f.fromBuBuCode)), ("position", .number(Double(i + 1)))])
-            })),
-            ("show_snapshots", .bool(s.showsSnapshots)), ("start_at_login", .bool(loginItem.isOn)), ("http_on", .bool(s.httpOn)), ("mcp_on", .bool(s.mcpOn)), ("port", .number(Double(s.port))),
-            ("changes", .string(s.mayChangeSettings() ? s.grant.rawValue : "off")), ("changes_until", s.mayChangeSettings() ? s.grantEnds.map { .string($0.formatted(.iso8601)) } ?? .null : .null),
-        ])
+        func describe(_ c: CameraInfo) -> JSONValue {
+            let formats: [JSONValue] = c.formats.map { JSONValue.string(name($0)) }
+            return .object([("id", .string(c.id)), ("name", .string(c.name)), ("formats", .array(formats))])
+        }
+        func describe(_ f: FormField, _ position: Int) -> JSONValue {
+            let options: [JSONValue] = f.options.map { JSONValue.string($0) }
+            var out: [(String, JSONValue)] = []
+            out.append(("id", .string(f.id.uuidString.lowercased())))
+            out.append(("label", .string(f.label)))
+            out.append(("key", .string(f.key)))
+            out.append(("type", .string(f.type.rawValue)))
+            out.append(("required", .bool(f.isRequired)))
+            out.append(("default_value", .string(f.start)))
+            out.append(("options", .array(options)))
+            out.append(("scan", .bool(f.fromBuBuCode)))
+            out.append(("position", .number(Double(position))))
+            return .object(out)
+        }
+        // One at a time: as a single literal this is too much for older compilers.
+        let cameraName: String = s.cameraID == nil ? "automatic" : camera?.name ?? s.cameraName ?? ""
+        let masks: [JSONValue] = s.edit.masks.map { Self.numbers(list($0.rect)) }
+        let fields: [JSONValue] = s.form.fields.enumerated().map { describe($0.element, $0.offset + 1) }
+        let mayChange = s.mayChangeSettings()
+        var out: [(String, JSONValue)] = []
+        out.append(("camera", .string(cameraName)))
+        out.append(("format", .string(s.format.map(name) ?? "automatic")))
+        out.append(("cameras", .array(cameras.map { describe($0) })))
+        out.append(("crop", Self.numbers(list(s.edit.crop))))
+        out.append(("masks", .array(masks)))
+        out.append(("logo", .bool(logo != nil)))
+        if let p = s.edit.logo { out.append(("logo_position", Self.numbers([p.x, p.y, p.width]))) }
+        out.append(("timer_on", .bool(s.timerOn)))
+        out.append(("timer_seconds", .number(s.timerSeconds)))
+        out.append(("schedule_on", .bool(s.cronOn)))
+        out.append(("cron", .string(s.cron)))
+        if let k = s.shortcut { out.append(("shortcut", .string(KeyNames.text(k)))) } else { out.append(("shortcut", .null)) }
+        out.append(("form_on", .bool(s.form.on)))
+        out.append(("form_fields", .array(fields)))
+        out.append(("show_snapshots", .bool(s.showsSnapshots)))
+        out.append(("start_at_login", .bool(loginItem.isOn)))
+        out.append(("http_on", .bool(s.httpOn)))
+        out.append(("mcp_on", .bool(s.mcpOn)))
+        out.append(("port", .number(Double(s.port))))
+        out.append(("changes", .string(mayChange ? s.grant.rawValue : "off")))
+        if mayChange, let ends = s.grantEnds { out.append(("changes_until", .string(ends.formatted(.iso8601)))) } else { out.append(("changes_until", .null)) }
+        return .object(out)
     }
 
     /// Works on a copy: one wrong value and nothing changes.

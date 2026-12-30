@@ -111,8 +111,14 @@ import Testing
         for key in ["mcp_on", "changes", "changes_until", "token"] { #expect(try await call("\(base)/v1/settings", "PATCH", token: token, body: "{\"\(key)\":true}").0 == 403) }
         #expect(try await run("update_settings", #"{"timer_on":true,"timer_seconds":600,"camera":"desk","format":"320x180","crop":[0,0,0.5,0.5],"masks":[[0.1,0.1,0.2,0.2]],"shortcut":null,"show_snapshots":false}"#).contains(#"\"timer_on\": true"#)
             || m.settings.timerOn)
-        #expect(m.settings.timerOn && m.settings.timerSeconds == 600 && m.settings.cameraID == "a" && m.settings.format?.width == 320 && !m.settings.showsSnapshots)
-        #expect(m.editor.edit.crop == UnitRect(x: 0, y: 0, width: 0.5, height: 0.5) && m.editor.edit.masks.count == 1 && m.settings.edit == m.editor.edit)
+        #expect(m.settings.timerOn)
+        #expect(m.settings.timerSeconds == 600)
+        #expect(m.settings.cameraID == "a")
+        #expect(m.settings.format?.width == 320)
+        #expect(!m.settings.showsSnapshots)
+        #expect(m.editor.edit.crop == UnitRect(x: 0, y: 0, width: 0.5, height: 0.5))
+        #expect(m.editor.edit.masks.count == 1)
+        #expect(m.settings.edit == m.editor.edit)
         // One wrong value and nothing changes.
         let before = m.settings
         for bad in [#"{"timer_seconds":900,"cron":"61 * * * *"}"#, #"{"timer_seconds":900,"camera":"Nope"}"#, #"{"timer_seconds":900,"crop":[0,0,2,1]}"#, #"{"timer_seconds":900,"what":1}"#, #"{"timer_seconds":0}"#, "{}"] {
@@ -201,7 +207,9 @@ import Testing
         func note(_ states: [Delivery]) -> SnapshotNote {
             SnapshotNote(CaptureRecord(trigger: .timer, width: 1920, height: 1080, sends: states.enumerated().map { .init(destination: UUID(), name: "D\($0)", delivery: $1) }))
         }
-        #expect(note([Delivery(.sent)]).phase == .done && note([Delivery(.sent)]).title == "D0" && note([Delivery(.sent)]).detail == "1920 × 1080, Timer")
+        #expect(note([Delivery(.sent)]).phase == .done)
+        #expect(note([Delivery(.sent)]).title == "D0")
+        #expect(note([Delivery(.sent)]).detail == "1920 × 1080, Timer")
         #expect(note([Delivery(.sent), Delivery(.sending)]).phase == .working)
         #expect(note([Delivery(.sent), Delivery(.queued)]).footer == "Queued")
         #expect(note([Delivery(.sent), Delivery(.failed, detail: "HTTP 404")]).footer == "D1: HTTP 404")
