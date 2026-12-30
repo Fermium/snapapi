@@ -117,15 +117,22 @@ struct EditorCanvas: View {
 
     private static let margin: CGFloat = 16
 
+    /// Where the picture is drawn: as large as fits, in the middle.
+    static func pictureFrame(_ picture: CGSize, in space: CGSize) -> CGRect {
+        let scale = min((space.width - 2 * margin) / picture.width, (space.height - 2 * margin) / picture.height)
+        let size = CGSize(width: picture.width * scale, height: picture.height * scale)
+        return CGRect(x: (space.width - size.width) / 2, y: (space.height - size.height) / 2, width: size.width, height: size.height)
+    }
+
     var body: some View {
         GeometryReader { space in
-            let room = CGSize(width: space.size.width - 2 * Self.margin, height: space.size.height - 2 * Self.margin)
-            let scale = min(room.width / CGFloat(frame.width), room.height / CGFloat(frame.height))
-            let size = CGSize(width: CGFloat(frame.width) * scale, height: CGFloat(frame.height) * scale)
+            let place = Self.pictureFrame(CGSize(width: frame.width, height: frame.height), in: space.size), size = place.size
             picture(size)
                 .frame(width: size.width, height: size.height)
-                .position(x: space.size.width / 2, y: space.size.height / 2)
+                .contentShape(.rect)
+                // Before position, which makes a view as large as the space around it: the drag must count from the picture's corner.
                 .gesture(drag(size))
+                .position(x: space.size.width / 2, y: space.size.height / 2)
         }
         .focusable()
         .focusEffectDisabled()
