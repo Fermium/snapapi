@@ -1,4 +1,6 @@
+import AppKit
 import CamCore
+import Carbon.HIToolbox
 import SwiftUI
 import UniformTypeIdentifiers
 
@@ -113,7 +115,6 @@ struct EditorPane: View {
 struct EditorCanvas: View {
     @Bindable var model: AppModel
     let frame: CGImage
-    @FocusState private var focused: Bool
 
     private static let margin: CGFloat = 16
 
@@ -129,46 +130,31 @@ struct EditorCanvas: View {
             let place = Self.pictureFrame(CGSize(width: frame.width, height: frame.height), in: space.size), size = place.size
             picture(size)
                 .frame(width: size.width, height: size.height)
-                .contentShape(.rect)
-                // Before position, which makes a view as large as the space around it: the drag must count from the picture's corner.
-                .gesture(drag(size))
+                // A little larger than the picture, so handles on its edge can be grabbed from both sides.
+                .overlay { EditorInput(size: size, onMouse: mouse, onKey: key).padding(-EditorInput.reach) }
                 .position(x: space.size.width / 2, y: space.size.height / 2)
-        }
-        .focusable()
-        .focusEffectDisabled()
-        .focused($focused)
-        .onKeyPress(keys: [.leftArrow, .rightArrow, .upArrow, .downArrow]) { press in
-            let step = press.modifiers.contains(.shift) ? 10.0 : 1.0
-            let x = step / Double(frame.width), y = step / Double(frame.height)
-            switch press.key {
-            case .leftArrow: model.editor.nudge(x: -x, y: 0)
-            case .rightArrow: model.editor.nudge(x: x, y: 0)
-            case .upArrow: model.editor.nudge(x: 0, y: -y)
-            default: model.editor.nudge(x: 0, y: y)
-            }
-            return .handled
-        }
-        .onKeyPress(keys: [.delete, .deleteForward]) { _ in
-            guard model.editor.tool == .mask, model.editor.selectedMask != nil else { return .ignored }
-            model.editor.deleteMask()
-            return .handled
         }
         .accessibilityElement()
         .accessibilityLabel("Picture")
         .accessibilityHint("Arrow keys move the selection")
     }
 
-    private func drag(_ size: CGSize) -> some Gesture {
-        DragGesture(minimumDistance: 0)
-            .onChanged { value in
-                focused = true
-                if !model.editor.isDragging {
-                    model.editor.begin(x: value.startLocation.x / size.width, y: value.startLocation.y / size.height,
-                                       reachX: 10 / size.width, reachY: 10 / size.height)
-                }
-                model.editor.move(x: value.location.x / size.width, y: value.location.y / size.height)
-            }
-            .onEnded { _ in model.editor.end() }
+    private func mouse(_ event: EditorInput.Mouse) {
+        switch event {
+        case .down(let p, let reach): model.editor.begin(x: p.x, y: p.y, reachX: reach.width, reachY: reach.height)
+        case .drag(let p): model.editor.move(x: p.x, y: p.y)
+        case .up: model.editor.end()
+        }
+    }
+
+    private func key(_ key: EditorInput.Key) -> Bool {
+        switch key {
+        case .move(let x, let y): model.editor.nudge(x: Double(x) / Double(frame.width), y: Double(y) / Double(frame.height))
+        case .delete:
+            guard model.editor.tool == .mask, model.editor.selectedMask != nil else { return false }
+            model.editor.deleteMask()
+        }
+        return true
     }
 
     private func picture(_ size: CGSize) -> some View {
@@ -234,6 +220,62 @@ struct EditorCanvas: View {
             let dot = Path(ellipseIn: CGRect(x: p.x - 4, y: p.y - 4, width: 8, height: 8))
             context.fill(dot, with: .color(Style.onPicture))
             context.stroke(dot, with: .color(.black.opacity(0.5)), lineWidth: 0.5)
+        }
+    }
+}
+
+/// The editor's mouse and keys, straight from AppKit. SwiftUI's drag gesture on a view that can take the focus
+/// works on macOS 27 but does nothing on macOS 26.
+struct EditorInput: NSViewRepresentable {
+    /// Positions and reach are fractions of the picture, from its top left.
+    enum Mouse { case down(CGPoint, reach: CGSize), drag(CGPoint), up }
+    /// Pixels of the camera's picture.
+    enum Key { case move(x: Int, y: Int), delete }
+
+    static let reach: CGFloat = 10
+
+    let size: CGSize
+    let onMouse: (Mouse) -> Void
+    /// Returns whether the key was used.
+    let onKey: (Key) -> Bool
+
+    func makeNSView(context: Context) -> InputView { InputView() }
+    func updateNSView(_ view: InputView, context: Context) { view.input = self }
+
+    final class InputView: NSView {
+        var input: EditorInput?
+        override var isFlipped: Bool { true }
+        override var acceptsFirstResponder: Bool { true }
+        // The first click on a window behind another already draws.
+        override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+        override var mouseDownCanMoveWindow: Bool { false }
+
+        private func point(_ event: NSEvent) -> CGPoint {
+            let p = convert(event.locationInWindow, from: nil), size = input?.size ?? bounds.size
+            return CGPoint(x: (p.x - EditorInput.reach) / size.width, y: (p.y - EditorInput.reach) / size.height)
+        }
+
+        override func mouseDown(with event: NSEvent) {
+            guard let input else { return }
+            window?.makeFirstResponder(self)
+            input.onMouse(.down(point(event), reach: CGSize(width: EditorInput.reach / input.size.width, height: EditorInput.reach / input.size.height)))
+        }
+
+        override func mouseDragged(with event: NSEvent) { input?.onMouse(.drag(point(event))) }
+        override func mouseUp(with event: NSEvent) { input?.onMouse(.up) }
+
+        override func keyDown(with event: NSEvent) {
+            let step = event.modifierFlags.contains(.shift) ? 10 : 1
+            let key: Key? = switch Int(event.keyCode) {
+            case kVK_LeftArrow: .move(x: -step, y: 0)
+            case kVK_RightArrow: .move(x: step, y: 0)
+            case kVK_UpArrow: .move(x: 0, y: -step)
+            case kVK_DownArrow: .move(x: 0, y: step)
+            case kVK_Delete, kVK_ForwardDelete: .delete
+            default: nil
+            }
+            if let key, input?.onKey(key) == true { return }
+            super.keyDown(with: event)
         }
     }
 }
