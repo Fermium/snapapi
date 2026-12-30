@@ -62,7 +62,7 @@ public final class MemoryStore: SecretStore {
 }
 
 /// Runs slow or blocking work on a thread of its own. Swift's shared threads are few, and all tasks need them.
-func blocking<T: Sendable>(_ work: @escaping @Sendable () throws -> T) async throws -> T {
+public func blocking<T: Sendable>(_ work: @escaping @Sendable () throws -> T) async throws -> T {
     try await withCheckedThrowingContinuation { continuation in
         DispatchQueue.global(qos: .userInitiated).async { continuation.resume(with: Result { try work() }) }
     }
