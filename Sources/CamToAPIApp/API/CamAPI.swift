@@ -12,15 +12,17 @@ enum CamAPI {
         endpoint(.get, path, id, summary, detail, returns: schema, parameters: parameters, tool: tool, authenticated: authenticated)
     }
 
-    private static func endpoint(_ verb: Verb, _ path: String, _ id: String, _ summary: String, _ detail: String, returns schema: String,
-                                 parameters: [Parameter], body: [Content] = [], tool: String?, authenticated: Bool = true, more: [Snippet] = []) -> Endpoint {
+    static func endpoint(_ verb: Verb, _ path: String, _ id: String, _ summary: String, _ detail: String, returns schema: String,
+                                 parameters: [Parameter], body: [Content] = [], tool: String?, tag: String = "Snapshots", authenticated: Bool = true, more: [Snippet] = []) -> Endpoint {
         let command = ["curl -s", verb == .get ? nil : "-X \(verb.rawValue)", authenticated ? tokenCommand : nil, "{base}\(path)"]
-        return Endpoint(verb: verb, path: path, operationID: id, tag: "Snapshots", summary: summary, detail: detail, parameters: parameters, body: body,
+        return Endpoint(verb: verb, path: path, operationID: id, tag: tag, summary: summary, detail: detail, parameters: parameters, body: body,
                         responses: [Response(status: 200, description: "Done", content: [Content(mediaType: "application/json", schema: .ref(schema))])],
                         authenticated: authenticated, mcpTool: tool, snippets: [Snippet(command: command.compactMap { $0 }.joined(separator: " "))] + more)
     }
 
-    static let endpoints: [Endpoint] = [
+    static let endpoints: [Endpoint] = snapshotEndpoints + settingsEndpoints
+
+    private static let snapshotEndpoints: [Endpoint] = [
         endpoint(.post, "/v1/snap", "snap", "Take a snapshot", """
                  Takes a picture, edits it as set up in the app and sends it to every destination
                  With the form on, a call that gives every required field sends at once
@@ -42,7 +44,7 @@ enum CamAPI {
     private static let example: JSONValue = .object([("values", .object([("sku", "4006381333931"), ("checked", true)]))])
 
     private static let time = Schema.string("ISO 8601 time", format: "date-time")
-    static let components: [(String, Schema)] = [
+    static let components: [(String, Schema)] = settingsComponents + [
         ("Capture", .object([
             Field("id", .string(), required: true), Field("state", .string(values: CaptureRecord.Outcome.allCases.map(\.rawValue)), required: true),
             Field("skips", .integer("How many triggers in a row a skipped entry stands for")), Field("taken", time, required: true),
@@ -73,6 +75,7 @@ enum CamAPI {
             Field("id", .string(), required: true), Field("name", .string(), required: true),
             Field("kind", .string(values: ["url", "folder"]), required: true), Field("url", .string("Without its query, may have placeholders")),
             Field("method", .string(values: ["POST", "PUT"])), Field("body", .string(values: ["multipart", "raw"])),
+            Field("file_field", .string()), Field("timeout", .number("Seconds one request may take")),
             Field("folder", .string()), Field("file_name", .string("A template, left out when the name is automatic")),
             Field("parameters", .array(.string()), required: true),
             Field("format", .string(values: ImageFormat.allCases.map(\.rawValue)), required: true), Field("quality", .number()),
@@ -92,7 +95,7 @@ enum CamAPI {
         title: "Cam to API", version: CamApp.version, summary: "Take snapshots from a webcam and send them to your APIs",
         tokenPath: "", bearerDescription: "The token in Settings, API, or from camtoapi token", license: License(name: "MIT", identifier: "MIT"),
         endpoints: endpoints, components: components,
-        responseComponents: [ResponseComponent(code: 400, description: "The body or a value isn't valid"), ResponseComponent(code: 401, description: "The token is missing or wrong"),
+        responseComponents: [ResponseComponent(code: 400, description: "The body or a value isn't valid"), ResponseComponent(code: 403, description: "Changing settings is off, see Settings, API"), ResponseComponent(code: 401, description: "The token is missing or wrong"),
                              ResponseComponent(code: 409, description: "The camera can't take a picture"),
                              ResponseComponent(code: 429, description: "Too many requests")],
         commonResponses: [401, 429], copyRule: copyRule)
@@ -106,30 +109,45 @@ enum CamAPI {
             snap takes one now and reports what each destination answered
             If status shows form.on, pass values for its fields: with every required one given nobody is asked, otherwise a form opens on the Mac and the state is waiting for form
             Don't call snap again while form.open is true, history and status show the result later
-            Destinations and secrets can only be changed in the app
+            get_settings shows how the app is set up. update_settings, save_destination, delete_destination, save_form_field and delete_form_field change it, once Settings, API, Let agents change settings is on
+            Header and parameter values can be set but never read
             """, tools: tools(commands)))
     }
 
     static func tools(_ commands: Commands) -> [MCPTool] {
         endpoints.filter { $0.mcpTool != nil }.map { endpoint in
-            let name = CommandName(rawValue: endpoint.operationID == "list_destinations" ? "destinations" : endpoint.operationID)!
+            let name = command(endpoint.operationID)!
             var tool = MCPTool.from(endpoint, in: description) { arguments in
                 let input: SnapInput
-                do throws(CommandError) { input = try self.input(arguments) } catch { return .error(error.message) }
-                switch await commands.run(name, wait: arguments["wait"] != false, input: input, from: .mcp) {
+                do throws(CommandError) { input = name == .snap ? try self.input(arguments) : SnapInput() } catch { return .error(error.message) }
+                switch await commands.run(name, wait: arguments["wait"] != false, input: input, body: arguments, from: .mcp) {
                 case .success(let data):
                     let text = String(decoding: data, as: UTF8.self)
                     return MCPToolResult([.text(text)], structured: JSONValue(parsing: text))
                 case .failure(let e): return .error(e.message)
                 }
             }
-            tool.annotations = MCPToolAnnotations(readOnly: name != .snap, destructive: false, idempotent: name != .snap, openWorld: name == .snap)
+let reads = endpoint.verb == .get, deletes = name == .deleteDestination || name == .deleteFormField
+            tool.annotations = MCPToolAnnotations(readOnly: reads, destructive: deletes, idempotent: name != .snap && name != .saveDestination && name != .saveFormField, openWorld: name == .snap)
             return tool
         }
     }
 }
 
 extension CamAPI {
+    static func command(_ operation: String) -> CommandName? {
+        switch operation {
+        case "list_destinations": .destinations
+        case "get_settings": .settings
+        case "update_settings": .updateSettings
+        case "save_destination", "change_destination": .saveDestination
+        case "delete_destination": .deleteDestination
+        case "save_form_field", "change_form_field": .saveFormField
+        case "delete_form_field": .deleteFormField
+        default: CommandName(rawValue: operation)
+        }
+    }
+
     /// The snap call's body: the same for HTTP and MCP.
     static func input(_ body: JSONValue) throws(CommandError) -> SnapInput {
         var input = SnapInput()
@@ -164,30 +182,27 @@ struct CamHandler: APIHandler {
         switch code {
         case "internal": 500
         case "quitting": 503
-        case "unknown_field", "form_off": 400
+        case "unknown_field", "form_off", "bad_value", "unknown_setting": 400
+        case "permission_required", "protected_setting": 403
+        case "not_found": 404
         default: 409
         }
     }
 
     func handle(_ request: APIRequest, route: Endpoint, params: [String: String]) async -> APIReply {
-        let name: CommandName
-        switch route.operationID {
-        case "health": return .json(.object([("status", "ok"), ("version", .string(CamApp.version))]))
-        case "snap": name = .snap
-        case "status": name = .status
-        case "list_destinations": name = .destinations
-        case "history": name = .history
-        default: return .error(.notFound("No endpoint"))
-        }
+        if route.operationID == "health" { return .json(.object([("status", "ok"), ("version", .string(CamApp.version))])) }
+        guard let name = CamAPI.command(route.operationID) else { return .error(.notFound("No endpoint")) }
         let wait = !["false", "0", "no"].contains(request.query["wait"]?.lowercased() ?? "")
-        var input = SnapInput()
-        if name == .snap, !request.body.isEmpty {
-            guard let body = JSONValue(parsing: String(decoding: request.body, as: UTF8.self)), case .object = body else {
+        var input = SnapInput(), body = JSONValue.object([])
+        if !request.body.isEmpty {
+            guard let given = JSONValue(parsing: String(decoding: request.body, as: UTF8.self)), case .object = given else {
                 return .error(code: "bad_json", message: "The body must be a JSON object", status: 400)
             }
-            do throws(CommandError) { input = try CamAPI.input(body) } catch { return .error(code: error.code, message: error.message, status: 400) }
+            body = given
+            if name == .snap { do throws(CommandError) { input = try CamAPI.input(given) } catch { return .error(code: error.code, message: error.message, status: 400) } }
         }
-        switch await commands.run(name, wait: wait, input: input, from: .http) {
+        if let id = params["id"], case .object(let pairs) = body { body = .object(pairs.filter { $0.0 != "id" } + [("id", .string(id))]) }
+        switch await commands.run(name, wait: wait, input: input, body: body, from: .http) {
         case .success(let data):
             return APIReply(status: 200, headers: [("Content-Type", "application/json; charset=utf-8")], body: data + Data("\n".utf8))
         case .failure(let e):

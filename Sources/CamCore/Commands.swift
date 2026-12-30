@@ -2,6 +2,10 @@ import Foundation
 
 public enum CommandName: String, Codable, CaseIterable, Sendable {
     case snap, status, destinations, history, token
+    /// Over the API and MCP only.
+    case settings, updateSettings, saveDestination, deleteDestination, saveFormField, deleteFormField
+
+    public static let forCommandLine: Set<CommandName> = [.snap, .status, .destinations, .history, .token]
 }
 
 public struct CommandError: Error, Codable, Equatable, Sendable {
@@ -124,6 +128,8 @@ public struct DestinationReport: Codable, Sendable {
     public var body: String?
     public var folder: String?
     public var file_name: String?
+    public var file_field: String?
+    public var timeout: Double?
     public var format: String
     public var quality: Double?
     public var headers: [String]
@@ -141,6 +147,8 @@ public struct DestinationReport: Codable, Sendable {
         method = web ? d.method.rawValue : nil
         body = web ? d.body.rawValue : nil
         folder = web ? nil : d.folder
+        file_field = web && d.body == .multipart ? d.fieldName : nil
+        timeout = web ? d.timeout : nil
         file_name = d.fileName.isEmpty ? nil : d.fileName
         parameters = d.parameters.map(\.name)
         format = d.encoding.format.rawValue

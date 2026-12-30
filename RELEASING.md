@@ -1,6 +1,6 @@
 # Releasing Cam to API
 
-Nothing has been released yet. Releases work as in [fermium-kit](https://github.com/Fermium/fermium-kit/blob/v0.4.5/docs/RELEASING.md): push a tag `vX.Y.Z` on `main`.
+Nothing has been released yet. Builds before 0.3.0 used port 47340, which is Holler's. Releases work as in [fermium-kit](https://github.com/Fermium/fermium-kit/blob/v0.4.5/docs/RELEASING.md): push a tag `vX.Y.Z` on `main`.
 
 ## Before the first release
 

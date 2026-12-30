@@ -29,6 +29,13 @@ public struct CameraInfo: Hashable, Sendable, Identifiable {
     }
 }
 
+/// Whether callers of the API and MCP may change settings. The same three choices as in the other apps.
+public enum SettingsGrant: String, Codable, CaseIterable, Sendable {
+    case off, timed, always
+
+    public static let length: TimeInterval = 45 * 60
+}
+
 public struct AppSettings: Codable, Hashable, Sendable {
     /// nil is the system's default camera. The name is kept to show when it's unplugged.
     public var cameraID: String?
@@ -46,8 +53,17 @@ public struct AppSettings: Codable, Hashable, Sendable {
     public var httpOn: Bool
     public var mcpOn: Bool
     public var port: Int
+    public var showsSnapshots: Bool
+    public var grant: SettingsGrant
+    public var grantEnds: Date?
+    /// Which version of the app wrote the file. Files before 3 don't say.
+    public var version: Int
 
-    public static let defaultPort = 47340
+    static let currentVersion = 3
+    /// 47311 is Peel Good Inc., 47320 Wallboard and 47340 Holler.
+    public static let defaultPort = 47350
+    /// What 0.1.0 and 0.2.0 used, which is Holler's.
+    static let oldPort = 47340
     public static let ports = 1024...65535
     public static let timerRange: ClosedRange<Double> = 1...604_800
 
@@ -62,6 +78,17 @@ public struct AppSettings: Codable, Hashable, Sendable {
         httpOn = false
         mcpOn = false
         port = Self.defaultPort
+        showsSnapshots = true
+        grant = .off
+        version = Self.currentVersion
+    }
+
+    public func mayChangeSettings(at now: Date = Date()) -> Bool {
+        switch grant {
+        case .off: false
+        case .timed: grantEnds.map { $0 > now } ?? false
+        case .always: true
+        }
     }
 
     public init(from decoder: Decoder) throws {
@@ -83,6 +110,11 @@ public struct AppSettings: Codable, Hashable, Sendable {
         mcpOn = try c.decodeIfPresent(Bool.self, forKey: .mcpOn) ?? mcpOn
         let p = try c.decodeIfPresent(Int.self, forKey: .port) ?? port
         port = Self.ports.contains(p) ? p : Self.defaultPort
+        // Once, so someone who wants that port later can have it.
+        if try c.decodeIfPresent(Int.self, forKey: .version) == nil, port == Self.oldPort { port = Self.defaultPort }
+        showsSnapshots = try c.decodeIfPresent(Bool.self, forKey: .showsSnapshots) ?? showsSnapshots
+        grant = try c.decodeIfPresent(SettingsGrant.self, forKey: .grant) ?? grant
+        grantEnds = try c.decodeIfPresent(Date.self, forKey: .grantEnds)
     }
 }
 

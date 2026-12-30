@@ -1,5 +1,6 @@
 import AppKit
 import CamCore
+import FermiumAPI
 import FermiumCore
 import FermiumUI
 import Observation
@@ -23,6 +24,10 @@ final class AppModel {
     private(set) var isTakingPreview = false
     private(set) var shortcutTaken = false
     private(set) var isFormOpen = false
+    /// Called with each new snapshot once it is on its way, and again as its sends change.
+    @ObservationIgnored var onSnapshot: (CaptureRecord) -> Void = { _ in }
+    @ObservationIgnored private var shownLast: UUID?
+    @ObservationIgnored private var known: Set<UUID>?
 
     @ObservationIgnored let vault: Vault
     @ObservationIgnored let history: History
@@ -41,6 +46,7 @@ final class AppModel {
     @ObservationIgnored private var saving: Task<Void, Never>?
     @ObservationIgnored private var hotKey: HotKey?
     @ObservationIgnored private var started = false
+    @ObservationIgnored private var grantTimer: Task<Void, Never>?
 
     struct Parts {
         var support: URL
@@ -119,6 +125,7 @@ final class AppModel {
         applyTimers()
         applyShortcut()
         api.apply(settings, commands: commands)
+        watchGrant()
         await noteOldValues()
     }
 
@@ -144,6 +151,7 @@ final class AppModel {
         }
         if (settings.timerOn, settings.timerSeconds, settings.cronOn, settings.cron) != (old.timerOn, old.timerSeconds, old.cronOn, old.cron) { applyTimers() }
         if settings.shortcut != old.shortcut { applyShortcut() }
+        if settings.grantEnds != old.grantEnds { watchGrant() }
         if (settings.httpOn, settings.mcpOn, settings.port) != (old.httpOn, old.mcpOn, old.port) { api.apply(settings, commands: commands) }
     }
 
@@ -228,6 +236,13 @@ final class AppModel {
     private func show(_ r: [CaptureRecord]) {
         records = r
         isFormOpen = r.contains { $0.hold == .form }
+        let ready = r.filter { $0.hold == nil }
+        // What was there at launch is old news.
+        if known == nil { known = Set(ready.map(\.id)) }
+        if let newest = ready.first, known?.insert(newest.id).inserted == true || newest.id == shownLast {
+            shownLast = newest.id
+            onSnapshot(newest)
+        }
         Task { await countQueue() }
     }
 
@@ -389,6 +404,22 @@ final class AppModel {
 
     // MARK: Commands
 
+    /// Ends a 45 minute permission on time also in the Settings window, not only when someone asks.
+    private func watchGrant() {
+        grantTimer?.cancel()
+        guard settings.grant == .timed, let ends = settings.grantEnds else { return }
+        grantTimer = Task { [weak self] in
+            while !Task.isCancelled, ends.timeIntervalSinceNow > 0 { try? await Task.sleep(for: .seconds(min(ends.timeIntervalSinceNow, 30))) }
+            if !Task.isCancelled { self?.allowChanges(.off) }
+        }
+    }
+
+    func allowChanges(_ grant: SettingsGrant) {
+        settings.grantEnds = grant == .timed ? Date().addingTimeInterval(SettingsGrant.length) : nil
+        settings.grant = grant
+        AppLog.info("api", "changing settings over the API and MCP: \(grant.rawValue)")
+    }
+
     var commands: Commands { Commands(model: self) }
 }
 
@@ -414,11 +445,12 @@ struct Commands: Sendable {
     private static func explain(_ error: Error, _ name: String) -> CommandError {
         if let e = error as? CaptureError { return CommandError(code: e.rawValue, message: e.message) }
         if let e = error as? InputError { return CommandError(code: e.code, message: e.message) }
+        if let e = error as? CommandError { return e }
         AppLog.error("app", "\(name) failed: \(error)")
         return CommandError(code: "internal", message: "Something went wrong, see the log")
     }
 
-    func run(_ name: CommandName, wait: Bool = true, input: SnapInput = SnapInput(), from trigger: Trigger) async -> Result<Data, CommandError> {
+    func run(_ name: CommandName, wait: Bool = true, input: SnapInput = SnapInput(), body: JSONValue = .object([]), from trigger: Trigger) async -> Result<Data, CommandError> {
         guard let model else { return .failure(CommandError(code: "quitting", message: "Cam to API is quitting")) }
         do {
             switch name {
@@ -431,6 +463,8 @@ struct Commands: Sendable {
                 var out: [DestinationReport] = []
                 for d in await model.settings.destinations { out.append(DestinationReport(d, queued: await model.deliverer.queued(for: d.id))) }
                 return .success(try WireJSON.encode(DestinationList(destinations: out)))
+            case .settings, .updateSettings, .saveDestination, .deleteDestination, .saveFormField, .deleteFormField:
+                return .success(Data(try await model.settingsAPI(name, body).serialized().utf8))
             case .token:
                 guard trigger == .cli else { return .failure(CommandError(code: "not_found", message: "Not available here")) }
                 return .success(try WireJSON.encode(TokenReport(token: try await model.vault.apiToken())))

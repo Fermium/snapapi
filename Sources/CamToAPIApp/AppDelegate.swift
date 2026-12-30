@@ -12,6 +12,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var camera: CameraSource?
     private var control: ControlServer?
     private var settings: SettingsWindow!
+    private var popup: SnapshotPopup?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         let support = CamApp.paths.support
@@ -59,6 +60,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         menu.delegate = self
         menu.autoenablesItems = false
         statusItem.menu = menu
+        let popup = SnapshotPopup(anchor: { [weak self] in self?.statusItem.button }, picture: model.history.thumbnailURL)
+        self.popup = popup
+        model.onSnapshot = { [weak self] record in if let s = self?.model.settings { popup.show(record, s) } }
         showCameraState()
         Task { await model.start() }
     }
@@ -103,6 +107,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
         return .terminateLater
     }
+
+    func menuWillOpen(_ menu: NSMenu) { popup?.close() }
 
     func menuNeedsUpdate(_ menu: NSMenu) {
         menu.removeAllItems()

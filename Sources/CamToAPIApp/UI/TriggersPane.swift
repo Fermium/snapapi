@@ -34,6 +34,9 @@ struct TriggersPane: View {
                 if model.shortcutTaken { Note("Another app uses this shortcut", isProblem: true) }
             }
             Section {
+                Toggle("Show each snapshot", isOn: $model.settings.showsSnapshots).tint(Style.accent)
+            } footer: { Note("Under the menu bar icon, except for timers under 10 seconds") }
+            Section {
                 Toggle("Start at login", isOn: Binding(get: { model.loginItem.isOn }, set: { model.loginItem.set($0) })).tint(Style.accent)
             } footer: {
                 if model.loginItem.lastError != nil {

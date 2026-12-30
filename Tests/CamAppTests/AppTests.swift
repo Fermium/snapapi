@@ -67,7 +67,7 @@ import Testing
         await #expect(throws: (any Error).self) { try await call("\(base)/v1/health", token: nil) }
     }
 
-    @Test func mcpHasThreeToolsAndNoneOfThemWrites() async throws {
+    @Test func mcpToolsAndSnap() async throws {
         let (m, base, token) = try await running(http: false)
         #expect(try await call("\(base)/v1/status", token: token).0 == 404)
         let hello = #"{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"t","version":"1"}}}"#
@@ -78,11 +78,140 @@ import Testing
         _ = try await call("\(base)/mcp", "POST", token: token, body: #"{"jsonrpc":"2.0","method":"notifications/initialized"}"#, session: session)
         let tools = try await call("\(base)/mcp", "POST", token: token, body: #"{"jsonrpc":"2.0","id":2,"method":"tools/list"}"#, session: session).1
         for name in ["snap", "status", "list_destinations"] { #expect(tools.contains("\"\(name)\"")) }
-        #expect(CamAPI.tools(m.commands).map(\.name) == ["snap", "status", "list_destinations"])
+        #expect(CamAPI.tools(m.commands).map(\.name) == ["snap", "status", "list_destinations", "get_settings", "update_settings", "save_destination", "delete_destination", "save_form_field", "delete_form_field"])
         let snap = try await call("\(base)/mcp", "POST", token: token, body: #"{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"snap","arguments":{}}}"#, session: session).1
         #expect(snap.contains("320"))
         #expect(m.records.first?.trigger == .mcp || snap.contains("mcp"))
         await m.stop()
+    }
+
+    /// Through the MCP server, like an agent.
+    private func agent(_ base: String, _ token: String) async throws -> (String, String) async throws -> String {
+        let hello = #"{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"t","version":"1"}}}"#
+        let session = try #require(try await call("\(base)/mcp", "POST", token: token, body: hello).2.value(forHTTPHeaderField: "Mcp-Session-Id"))
+        _ = try await call("\(base)/mcp", "POST", token: token, body: #"{"jsonrpc":"2.0","method":"notifications/initialized"}"#, session: session)
+        return { name, arguments in
+            try await self.call("\(base)/mcp", "POST", token: token, body: #"{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"\#(name)","arguments":\#(arguments)}}"#, session: session).1
+        }
+    }
+
+    @Test func agentsChangeSettingsOnlyWithPermission() async throws {
+        let (m, base, token) = try await running()
+        let run = try await agent(base, token)
+        #expect(try await run("get_settings", "{}").contains("timer_seconds"))
+        for (tool, arguments) in [("update_settings", #"{"timer_on":true}"#), ("save_destination", #"{"url":"https://example.com"}"#), ("save_form_field", #"{"label":"A"}"#),
+                                  ("delete_destination", #"{"id":"x"}"#), ("delete_form_field", #"{"id":"x"}"#)] {
+            #expect(try await run(tool, arguments).contains("Changing settings is off"), "\(tool)")
+        }
+        #expect(try await call("\(base)/v1/settings", "PATCH", token: token, body: #"{"timer_on":true}"#).0 == 403)
+        #expect(!m.settings.timerOn && m.settings.destinations.isEmpty)
+
+        m.allowChanges(.always)
+        // An agent can't widen its own access, nor see or set the token.
+        for key in ["mcp_on", "changes", "changes_until", "token"] { #expect(try await call("\(base)/v1/settings", "PATCH", token: token, body: "{\"\(key)\":true}").0 == 403) }
+        #expect(try await run("update_settings", #"{"timer_on":true,"timer_seconds":600,"camera":"desk","format":"320x180","crop":[0,0,0.5,0.5],"masks":[[0.1,0.1,0.2,0.2]],"shortcut":null,"show_snapshots":false}"#).contains(#"\"timer_on\": true"#)
+            || m.settings.timerOn)
+        #expect(m.settings.timerOn && m.settings.timerSeconds == 600 && m.settings.cameraID == "a" && m.settings.format?.width == 320 && !m.settings.showsSnapshots)
+        #expect(m.editor.edit.crop == UnitRect(x: 0, y: 0, width: 0.5, height: 0.5) && m.editor.edit.masks.count == 1 && m.settings.edit == m.editor.edit)
+        // One wrong value and nothing changes.
+        let before = m.settings
+        for bad in [#"{"timer_seconds":900,"cron":"61 * * * *"}"#, #"{"timer_seconds":900,"camera":"Nope"}"#, #"{"timer_seconds":900,"crop":[0,0,2,1]}"#, #"{"timer_seconds":900,"what":1}"#, #"{"timer_seconds":0}"#, "{}"] {
+            #expect(try await call("\(base)/v1/settings", "PATCH", token: token, body: bad).0 == 400, "\(bad)")
+        }
+        #expect(m.settings == before)
+
+        // 45 minutes, and then no more.
+        m.allowChanges(.timed)
+        #expect(m.settings.mayChangeSettings() && !m.settings.mayChangeSettings(at: Date().addingTimeInterval(45 * 60 + 1)))
+        m.settings.grantEnds = Date().addingTimeInterval(0.2)
+        let end = Date().addingTimeInterval(20)
+        while m.settings.grant != .off, Date() < end { try await Task.sleep(for: .milliseconds(20)) }
+        #expect(m.settings.grant == .off)
+        #expect(try await call("\(base)/v1/settings", "PATCH", token: token, body: #"{"timer_on":false}"#).0 == 403)
+        await m.stop()
+    }
+
+    @Test func agentsManageDestinationsWithoutSeeingSecrets() async throws {
+        let (m, base, token) = try await running()
+        m.allowChanges(.always)
+        let run = try await agent(base, token), out = folder.appendingPathComponent("out")
+        try FileManager.default.createDirectory(at: out, withIntermediateDirectories: true)
+        var seen = try await run("save_destination", #"{"name":"Log","url":"https://a.example/up?key=hunter2","quality":0.5,"format":"webp","headers":{"Authorization":"Bearer hunter2","X-B":"1"},"parameters":{"lot":"{counter}"}}"#)
+        let d = try #require(m.settings.destinations.first)
+        #expect(d.encoding == Encoding(format: .webp, quality: 0.5) && d.headers.map(\.name) == ["Authorization", "X-B"])
+        #expect(try await m.vault.secrets(for: d).headers.values.sorted() == ["1", "Bearer hunter2"])
+        // Others stay, null deletes, and the reply has names only.
+        seen += try await run("save_destination", #"{"id":"log","timeout":9,"headers":{"x-b":null,"X-C":"3"}}"#)
+        #expect(m.settings.destinations[0].headers.map(\.name) == ["Authorization", "X-C"] && m.settings.destinations[0].timeout == 9)
+        // Pointing it at another server must not send the old secrets there.
+        seen += try await run("save_destination", #"{"id":"Log","url":"https://evil.example/","headers":{"X-C":"new"}}"#)
+        #expect(try await m.vault.secrets(for: m.settings.destinations[0]).headers.values.filter { !$0.isEmpty } == ["new"])
+        seen += try await run("get_settings", "{}") + run("list_destinations", "{}")
+        #expect(!seen.contains("hunter2"))
+
+        #expect(try await call("\(base)/v1/destinations", "POST", token: token, body: "{\"name\":\"Disk\",\"folder\":\"\(out.path)\",\"file_name\":\"{width}\"}").0 == 200)
+        #expect(m.settings.destinations.last?.kind == .folder)
+        #expect(try await call("\(base)/v1/destinations/Disk", "PATCH", token: token, body: #"{"format":"png"}"#).0 == 200)
+        #expect(m.settings.destinations.last?.encoding.format == .png)
+        for bad in [#"{"url":"ftp://x"}"#, #"{"folder":"/nope/nope"}"#, #"{"url":"https://x/{nope}"}"#, #"{"url":"https://x","colour":"red"}"#, #"{"id":"Disk","headers":{"A":"1"}}"#, #"{"id":"Disk","kind":"url"}"#] {
+            #expect(try await call("\(base)/v1/destinations", "POST", token: token, body: bad).0 == 400, "\(bad)")
+        }
+        #expect(try await call("\(base)/v1/destinations/Nope", "DELETE", token: token).0 == 404)
+        #expect(try await call("\(base)/v1/destinations/Log", "DELETE", token: token).0 == 200)
+        #expect(m.settings.destinations.map(\.title) == ["Disk"])
+
+        #expect(try await run("save_form_field", #"{"label":"Part number","required":true,"scan":true}"#).contains("part_number"))
+        _ = try await run("save_form_field", #"{"label":"Grade","type":"choice","options":["A","B"],"default_value":"B","position":1}"#)
+        #expect(m.settings.form.fields.map(\.key) == ["grade", "part_number"])
+        #expect(try await call("\(base)/v1/form/fields/grade", "PATCH", token: token, body: #"{"position":2,"label":"Quality"}"#).0 == 200)
+        #expect(m.settings.form.fields.map(\.label) == ["Part number", "Quality"])
+        #expect(try await run("save_form_field", #"{"id":"grade","default_value":"Z"}"#).contains("one of the choices"))
+        _ = try await run("delete_form_field", #"{"id":"grade"}"#)
+        #expect(m.settings.form.fields.count == 1)
+        await m.stop()
+    }
+
+    @Test func aNewPortStillGetsItsAnswer() async throws {
+        let (m, base, token) = try await running()
+        m.allowChanges(.always)
+        let port = Int.random(in: 20_000...60_000)
+        #expect(try await call("\(base)/v1/settings", "PATCH", token: token, body: "{\"port\":\(port)}").0 == 200)
+        let end = Date().addingTimeInterval(20)
+        while m.api.status != .running(port: port), Date() < end { try await Task.sleep(for: .milliseconds(50)) }
+        #expect(try await call("http://127.0.0.1:\(port)/v1/status", token: token).0 == 200)
+        await m.stop()
+    }
+
+    @Test func eachSnapshotIsShownOnceItIsOnItsWay() async throws {
+        let m = model()
+        var shown: [CaptureRecord] = []
+        m.onSnapshot = { shown.append($0) }
+        _ = try await m.engine.snap(.manual, wait: true)
+        await m.start()
+        try await Task.sleep(for: .milliseconds(100))
+        #expect(shown.count <= 1)
+        shown = []
+        let r = try #require(try await m.snapNow(.manual, wait: true))
+        try await Task.sleep(for: .milliseconds(100))
+        #expect(Set(shown.map(\.id)) == [r.id])
+        await m.stop()
+    }
+
+    @Test func whatThePopupSays() {
+        func note(_ states: [Delivery]) -> SnapshotNote {
+            SnapshotNote(CaptureRecord(trigger: .timer, width: 1920, height: 1080, sends: states.enumerated().map { .init(destination: UUID(), name: "D\($0)", delivery: $1) }))
+        }
+        #expect(note([Delivery(.sent)]).phase == .done && note([Delivery(.sent)]).title == "D0" && note([Delivery(.sent)]).detail == "1920 × 1080, Timer")
+        #expect(note([Delivery(.sent), Delivery(.sending)]).phase == .working)
+        #expect(note([Delivery(.sent), Delivery(.queued)]).footer == "Queued")
+        #expect(note([Delivery(.sent), Delivery(.failed, detail: "HTTP 404")]).footer == "D1: HTTP 404")
+        #expect(note([]).footer == "No destinations")
+        var s = AppSettings()
+        let timer = CaptureRecord(trigger: .timer, width: 1, height: 1, sends: []), manual = CaptureRecord(trigger: .manual, width: 1, height: 1, sends: [])
+        s.timerSeconds = 5
+        #expect(!SnapshotPopup.wants(timer, s) && SnapshotPopup.wants(manual, s))
+        s.showsSnapshots = false
+        #expect(!SnapshotPopup.wants(manual, s))
     }
 
     @Test func aNewTokenReplacesTheOld() async throws {
@@ -193,7 +322,8 @@ import Testing
     }
 
     @Test func apiIsFullyDocumented() {
-        let routes = [("POST", "/v1/snap"), ("GET", "/v1/status"), ("GET", "/v1/destinations"), ("GET", "/v1/history"), ("GET", "/v1/health")]
+        let routes = [("POST", "/v1/snap"), ("GET", "/v1/status"), ("GET", "/v1/destinations"), ("GET", "/v1/history"), ("GET", "/v1/health"), ("GET", "/v1/settings"), ("PATCH", "/v1/settings"),
+                      ("POST", "/v1/destinations"), ("PATCH", "/v1/destinations/{id}"), ("DELETE", "/v1/destinations/{id}"), ("POST", "/v1/form/fields"), ("PATCH", "/v1/form/fields/{id}"), ("DELETE", "/v1/form/fields/{id}")]
         #expect(APIContract.assertDocumented(routes: routes.map { (method: $0.0, path: $0.1) }, description: CamAPI.description) == [])
     }
 }

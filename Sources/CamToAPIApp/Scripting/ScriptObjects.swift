@@ -152,7 +152,7 @@ func list(_ r: UnitRect) -> [Double] { [r.x, r.y, r.width, r.height] }
 final class CamApplication: NSApplication {
     private nonisolated static let elements: Set<String> = ["scriptCameras", "scriptMasks", "scriptTriggers", "scriptDestinations", "scriptFormFields", "scriptQueueItems", "scriptSnapshots"]
     private nonisolated static let properties: Set<String> = ["scriptName", "scriptVersion", "currentCamera", "automaticCamera", "currentFormat", "automaticFormat", "cameraAccess", "cameraOn", "cropArea",
-                                                  "logoSet", "logoFile", "logoPosition", "formEnabled", "formOpen", "startAtLogin", "httpEnabled", "mcpEnabled", "apiPort", "apiStatus",
+                                                  "logoSet", "logoFile", "logoPosition", "formEnabled", "formOpen", "showSnapshots", "startAtLogin", "httpEnabled", "mcpEnabled", "apiPort", "apiStatus",
                                                   "apiAddress", "apiTokenSet", "lastProblem"]
 
     override func value(forKey key: String) -> Any? {
@@ -192,6 +192,7 @@ final class CamApplication: NSApplication {
         case "logoPosition": return s.edit.logo.map { [$0.x, $0.y, $0.width] }
         case "formEnabled": return s.form.on
         case "formOpen": return m.isFormOpen
+        case "showSnapshots": return s.showsSnapshots
         case "startAtLogin":
             m.loginItem.refresh()
             return m.loginItem.isOn
@@ -246,6 +247,7 @@ final class CamApplication: NSApplication {
             m.editor.edit.logo = LogoPlacement(x: n[0], y: n[1], width: n[2])
             m.editor.fitLogo()
         case "formEnabled": m.settings.form.on = try Given.bool(value)
+        case "showSnapshots": m.settings.showsSnapshots = try Given.bool(value)
         case "startAtLogin":
             m.loginItem.set(try Given.bool(value))
             if m.loginItem.lastError != nil { throw ScriptError("macOS refused to add the login item") }

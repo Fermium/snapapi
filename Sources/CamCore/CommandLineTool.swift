@@ -62,7 +62,7 @@ public enum CommandLineTool {
             }
         }
         guard let first = names.first else { return usage("Missing command") }
-        guard names.count == 1, let command = CommandName(rawValue: first) else { return usage("Unknown command \(names.joined(separator: " "))") }
+        guard names.count == 1, let command = CommandName(rawValue: first), CommandName.forCommandLine.contains(command) else { return usage("Unknown command \(names.joined(separator: " "))") }
         guard wait || command == .snap else { return usage("--no-wait works with snap only") }
         guard command == .snap || (values == nil && scanned == nil) else { return usage("Values work with snap only") }
         do {
@@ -97,6 +97,7 @@ public enum CommandLineTool {
                 "\(d.name)  \(d.folder ?? "\(d.method ?? "") \(d.url ?? "")")  \(d.format)  \(d.on_failure)\(d.queued > 0 ? "  \(d.queued) queued" : "")"
             }.joined(separator: "\n")
         case .token: return try WireJSON.decode(TokenReport.self, from: data).token
+        case .settings, .updateSettings, .saveDestination, .deleteDestination, .saveFormField, .deleteFormField: return String(decoding: data, as: UTF8.self)
         case .status:
             let s = try WireJSON.decode(StatusReport.self, from: data)
             var rows = [("Camera", [s.camera.name ?? "None", s.camera.format].compactMap { $0 }.joined(separator: ", ")), ("Access", s.camera.access)]

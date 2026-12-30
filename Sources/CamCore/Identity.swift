@@ -4,7 +4,7 @@ import Foundation
 public enum CamApp {
     public static let bundleID = "com.fermium.camtoapi"
     public static let name = "Cam to API"
-    public static let developmentVersion = "0.2.0"
+    public static let developmentVersion = "0.3.0"
 
     /// The CLI sits in Contents/Helpers of the app, so the app's own Info.plist has the version for both.
     public static var bundle: Bundle {

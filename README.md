@@ -12,6 +12,7 @@ Each snapshot goes through the same steps: camera frame, crop, masks, logo, form
 - **Editor:** crop, solid masks and a PNG logo you can move and resize. Arrow keys nudge, with Shift for 10 pixels at a time.
 - **Triggers:** the menu, a timer, a cron schedule, a global shortcut, the command line, the HTTP API, MCP and Apple events.
 - **Form:** optional. It asks for data with each snapshot, by keyboard, mouse or barcode reader.
+- **Popup:** each snapshot shows under the menu bar icon with a tick when it is sent. Timers under 10 seconds don't, and Settings, Triggers turns it off.
 - **Destinations:** URLs and folders, as many as you like, each with its own format and failure settings.
 
 ## Sending
@@ -72,13 +73,17 @@ The app has to be running. The command talks to it over a private socket, so it 
 
 ## HTTP API and MCP
 
-Both are off by default, on 127.0.0.1:47340, and need the token from Settings, API. The address itself opens the docs, and `/openapi.json` has the description.
+Both are off by default, on 127.0.0.1:47350, and need the token from Settings, API. The address itself opens the docs, and `/openapi.json` has the description.
 
-    curl -s -X POST -H "Authorization: Bearer $(camtoapi token)" http://127.0.0.1:47340/v1/snap
+    curl -s -X POST -H "Authorization: Bearer $(camtoapi token)" http://127.0.0.1:47350/v1/snap
 
 With form values, send a JSON body like `{"values": {"sku": "4006381333931", "checked": true}}`. `scanned_text` puts a barcode in the first empty text field. The status lists the form's fields.
 
-The MCP server at `/mcp` has `snap`, `status` and `list_destinations`. Neither the API nor MCP can change destinations or show secrets.
+The MCP server at `/mcp` has the same calls as tools: `snap`, `status`, `list_destinations`, `get_settings`, `update_settings`, `save_destination`, `delete_destination`, `save_form_field` and `delete_form_field`.
+
+The ones that change something need Let agents change settings, in Settings, API: off, for 45 minutes, or always. It covers the HTTP API too. Agents can set header and parameter values but never read them, can't change the token, the MCP switch or this permission, and a destination moved to another server loses its old values. If one value in a call is wrong, nothing changes.
+
+The server, MCP and the docs page come from [fermium-api](https://github.com/Fermium/fermium-api), like in the other apps. Their default ports are 47311 for Peel Good Inc., 47320 for Wallboard, 47340 for Holler and 47350 here. 0.1.0 used Holler's, and moves to 47350 when it is updated.
 
 ## Scripting
 

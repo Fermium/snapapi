@@ -106,10 +106,10 @@ import Testing
         ("save snapshot to POSIX file \"@DIR@/c\"", .refuses("which format")), ("save snapshot to POSIX file \"@DIR@/no/c.jpg\"", .refuses("Can't write")), ("save snapshot", .refuses("where to save")),
         ("clear history\ncount snapshots", .gives("0")),
         // The local server. The port is one nobody is likely to use.
-        ("{HTTP API enabled, MCP enabled, API port, API status, API address}", .gives(#"{false, false, 47340, "off", "http://127.0.0.1:47340"}"#)),
+        ("{HTTP API enabled, MCP enabled, API port, API status, API address}", .gives(#"{false, false, 47350, "off", "http://127.0.0.1:47350"}"#)),
         ("set API port to 80", .refuses("from 1024 to 65535")), ("set API port to 58431\nset HTTP API enabled to true\nset MCP enabled to true\n{API status, API token set}", .gives(#"{"running", true}"#)),
         ("renew API token\nset HTTP API enabled to false\nset MCP enabled to false\nAPI status", .gives("\"off\"")), ("API token", .refuses("")),
-        ("set start at login to true\nstart at login", .gives("true")), ("set start at login to false\nstart at login", .gives("false")), ("set name to \"x\"", .refuses("")),
+        ("set show snapshots to false\nshow snapshots", .gives("false")), ("set show snapshots to true\nshow snapshots", .gives("true")), ("set start at login to true\nstart at login", .gives("true")), ("set start at login to false\nstart at login", .gives("false")), ("set name to \"x\"", .refuses("")),
         ("show settings pane \"Form\"", .gives("")), ("show settings pane \"Nope\"", .refuses("The pane must be")),
     ]
 

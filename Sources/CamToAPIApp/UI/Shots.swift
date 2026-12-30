@@ -58,6 +58,18 @@ enum Shots {
                 return w
             })
         }
+        func result(_ name: String, _ phase: ResultPopup.Phase, _ footer: String) -> Snapshotter.Surface {
+            .init(name: name, make: {
+                let model = sample(folder.appendingPathComponent(name))
+                let picture = (try? Pipeline.render(model.frame!, edit: model.editor.edit, logo: model.logo)) ?? model.frame!
+                let host = NSHostingController(rootView: ResultPopup(image: NSImage(cgImage: picture, size: .zero), title: "Workshop log", detail: "1613 × 886, Shortcut", footer: footer, phase: phase) {})
+                let w = StillWindow(contentRect: .zero, styleMask: [.titled, .fullSizeContentView], backing: .buffered, defer: false)
+                w.titlebarAppearsTransparent = true
+                w.titleVisibility = .hidden
+                w.contentViewController = host
+                return w
+            })
+        }
         return [
             pane("camera", "Camera"),
             pane("editor-crop", "Editor"),
@@ -70,6 +82,7 @@ enum Shots {
             pane("form", "Form"),
             field("form-field", data.fields[3]),
             popup("popup"),
+            result("snapshot-sending", .working, "Sending"), result("snapshot-sent", .done, "Sent"), result("snapshot-failed", .failed, "HTTP 503"),
             pane("history", "History"),
             pane("api", "API"),
             pane("about", "About"),

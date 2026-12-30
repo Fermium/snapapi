@@ -16,6 +16,21 @@ struct APIPane: View {
             } footer: {
                 Note(statusText, isProblem: isFailed)
             }
+            if isOn {
+                Section {
+                    Picker("Let agents change settings", selection: Binding(get: { model.settings.grant }, set: { model.allowChanges($0) })) {
+                        Text("Off").tag(SettingsGrant.off)
+                        Text("For 45 minutes").tag(SettingsGrant.timed)
+                        Text("Always").tag(SettingsGrant.always)
+                    }
+                } footer: {
+                    if model.settings.grant == .timed, let ends = model.settings.grantEnds {
+                        Note("Until \(ends.formatted(date: .omitted, time: .shortened))")
+                    } else {
+                        Note("Over MCP and the HTTP API, which can set secrets but not read them")
+                    }
+                }
+            }
             Section {
                 TextField("Port", text: $port)
                     .monospacedDigit()

@@ -151,7 +151,13 @@ func facts(_ form: [String: String] = [:], camera: String = "Desk Cam", width: I
         let d = try #require(s.destinations.first)
         #expect(s.cronOn && s.httpOn && s.edit.crop.width == 0.5)
         #expect(d.kind == .url && d.fileName.isEmpty && d.parameters.isEmpty && d.maxRetryTime == 3600)
-        #expect(s.form == FormSettings())
+        #expect(s.form == FormSettings() && s.showsSnapshots && s.grant == .off)
+        // 0.1.0 used Holler's port. It moves once, and a later choice of that port is kept.
+        #expect(s.port == 47350)
+        var chosen = s
+        chosen.port = 47340
+        try SettingsFile(folder: folder).save(chosen)
+        #expect(SettingsFile(folder: folder).load().port == 47340)
 
         // Header values with curly brackets were only text then, and still are.
         let secrets = try JSONDecoder().decode(DestinationSecrets.self, from: Data(Self.secrets.utf8))

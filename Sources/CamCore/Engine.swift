@@ -215,7 +215,7 @@ public actor Engine {
     }
 
     private static func thumbnail(_ image: CGImage) async -> Data? {
-        try? await blocking { try Pipeline.thumbnail(image).map { try Pipeline.encode($0, Encoding(quality: 0.7)) } }
+        try? await blocking { try Pipeline.thumbnail(image, longest: 640).map { try Pipeline.encode($0, Encoding(quality: 0.7)) } }
     }
 
     private func take(_ trigger: Trigger, _ values: [String: String]) async throws -> Shot {

@@ -106,6 +106,7 @@
             <property name="logo position" code="LgPs" description="Left, top and width, as fractions of the cropped picture"><cocoa key="logoPosition"/><type type="real" list="yes"/></property>
             <property name="form enabled" code="FmOn" type="boolean" description="Whether the form asks for data"><cocoa key="formEnabled"/></property>
             <property name="form open" code="FmOp" type="boolean" access="r" description="Whether the form is open. Every trigger is skipped until it closes"><cocoa key="formOpen"/></property>
+            <property name="show snapshots" code="ShSn" type="boolean" description="Whether each snapshot is shown under the menu bar icon"><cocoa key="showSnapshots"/></property>
             <property name="start at login" code="Logn" type="boolean" description="Whether the app starts at login"><cocoa key="startAtLogin"/></property>
             <property name="HTTP API enabled" code="HtOn" type="boolean" description="Whether the local HTTP API is on"><cocoa key="httpEnabled"/></property>
             <property name="MCP enabled" code="McOn" type="boolean" description="Whether the MCP server is on"><cocoa key="mcpEnabled"/></property>
