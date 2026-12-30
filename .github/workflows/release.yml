@@ -9,7 +9,7 @@ jobs:
   release:
     uses: Fermium/fermium-kit/.github/workflows/mac-release.yml@v0.4.5
     with:
-      slug: cam-to-api
+      slug: snapapi
       kit-ref: v0.4.5
       dry-run: ${{ github.event_name == 'workflow_dispatch' }}
     secrets: inherit

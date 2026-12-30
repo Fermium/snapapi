@@ -1,4 +1,4 @@
-// Renders the app icon (Sources/CamToAPIApp/UI/AppIcon.swift) into an .iconset folder.
+// Renders the app icon (Sources/SnapAPIApp/UI/AppIcon.swift) into an .iconset folder.
 import AppKit
 
 let out = URL(fileURLWithPath: CommandLine.arguments[1], isDirectory: true)

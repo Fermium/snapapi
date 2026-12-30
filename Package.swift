@@ -2,7 +2,7 @@
 import PackageDescription
 
 let package = Package(
-    name: "cam-to-api",
+    name: "snapapi",
     platforms: [.macOS(.v26)],
     dependencies: [
         .package(url: "https://github.com/Fermium/fermium-kit", .upToNextMinor(from: "0.4.5")),
@@ -12,22 +12,22 @@ let package = Package(
     ],
     targets: [
         // Everything that doesn't need a window or a camera: image pipeline, cron, queue, history, control socket.
-        .target(name: "CamCore", dependencies: [
+        .target(name: "SnapCore", dependencies: [
             .product(name: "FermiumCore", package: "fermium-kit"),
             .product(name: "libwebp", package: "libwebp-Xcode"),
         ]),
-        // The command line. It becomes Contents/Helpers/camtoapi in the app.
-        .executableTarget(name: "camtoapi", dependencies: ["CamCore"]),
-        // Not "CamToAPI": that name and "camtoapi" are the same file on a case-insensitive disk.
-        .executableTarget(name: "CamToAPIApp", dependencies: [
-            "CamCore",
+        // The command line. It becomes Contents/Helpers/snapapi in the app.
+        .executableTarget(name: "snapapi", dependencies: ["SnapCore"]),
+        // Not "SnapAPI": that name and "snapapi" are the same file on a case-insensitive disk.
+        .executableTarget(name: "SnapAPIApp", dependencies: [
+            "SnapCore",
             .product(name: "FermiumCore", package: "fermium-kit"),
             .product(name: "FermiumUI", package: "fermium-kit"),
             .product(name: "FermiumUpdates", package: "fermium-kit"),
             .product(name: "FermiumAPI", package: "fermium-api"),
         ]),
-        .testTarget(name: "CamCoreTests", dependencies: ["CamCore"]),
-        .testTarget(name: "CamAppTests", dependencies: ["CamToAPIApp", "CamCore", .product(name: "FermiumAPI", package: "fermium-api")]),
+        .testTarget(name: "SnapCoreTests", dependencies: ["SnapCore"]),
+        .testTarget(name: "SnapAppTests", dependencies: ["SnapAPIApp", "SnapCore", .product(name: "FermiumAPI", package: "fermium-api")]),
         .testTarget(name: "CopyTests", dependencies: [.product(name: "FermiumTesting", package: "fermium-kit")]),
     ],
     swiftLanguageModes: [.v6]

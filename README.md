@@ -1,15 +1,15 @@
-# Cam to API
+# SnapAPI
 
-A Mac menu bar app that takes snapshots from a webcam and sends them to your APIs. See [SPEC.md](SPEC.md) and [SPEC-v0.2.md](SPEC-v0.2.md).
+A Mac menu bar app that takes pictures from a USB or built-in camera, on a timer, a schedule, a shortcut or a call from your software, and saves them to folders or sends them to URLs. For logistics, shipping, quality control and industrial monitoring.
 
-macOS 26 or later, Apple silicon.
+macOS 26 or later, Apple silicon. Download it from [Releases](https://github.com/Fermium/snapapi/releases). The original specs are [SPEC.md](SPEC.md) and [SPEC-v0.2.md](SPEC-v0.2.md).
 
 ## What it does
 
-Each snapshot goes through the same steps: camera frame, crop, masks, logo, form if you use one, encode, send. Masks are filled in the pixels before anything is saved or sent, and only a small copy of the finished picture stays in the history.
+Each snapshot goes through the same steps: camera frame, rotation, crop, masks, logo, form if you use one, encode, send. Masks are filled in the pixels before anything is saved or sent, and only a small copy of the finished picture stays in the history.
 
 - **Camera:** any connected camera, at a video or a photo size. It is on only while a snapshot is being taken. A timer under 5 seconds keeps it on between frames.
-- **Editor:** crop, solid masks and a PNG logo you can move and resize. Arrow keys nudge, with Shift for 10 pixels at a time.
+- **Editor:** rotate in quarter turns, crop, solid masks and a PNG logo you can move and resize. Arrow keys nudge, with Shift for 10 pixels at a time.
 - **Triggers:** the menu, a timer, a cron schedule, a global shortcut, the command line, the HTTP API, MCP and Apple events.
 - **Form:** optional. It asks for data with each snapshot, by keyboard, mouse or barcode reader.
 - **Popup:** each snapshot shows under the menu bar icon with a tick when it is sent. Timers under 10 seconds don't, and Settings, Triggers turns it off.
@@ -53,7 +53,7 @@ Turn it on in Settings, Form, and add text fields, toggles and choices. The pict
 
 Return and Tab move to the next field, and Return on the last one saves, so a barcode reader that ends with either works. If a required field is empty, the form goes there instead. While it is open other triggers are skipped, and the history says so.
 
-A text field can have a scan button that uses [BuBuCode](https://fermium.ltd.uk/apps/bubucode/). macOS asks once whether Cam to API may control it.
+A text field can have a scan button that uses [BuBuCode](https://fermium.ltd.uk/apps/bubucode/). macOS asks once whether SnapAPI may control it.
 
 The command line, the HTTP API, MCP and Apple events can give values. With every required field given, nobody is asked. Otherwise the form opens with the values filled in, and the call returns `waiting for form` at once.
 
@@ -65,17 +65,17 @@ Header values, parameter values, the query part of each URL and the local API's 
 
 The app has to be running. The command talks to it over a private socket, so it works with the HTTP API off.
 
-    camtoapi snap
-    camtoapi snap --value sku=4006381333931 --value checked=true
-    camtoapi status --json
+    snapapi snap
+    snapapi snap --value sku=4006381333931 --value checked=true
+    snapapi status --json
 
-`camtoapi --help` lists the rest. Until there is a Homebrew cask, it is at `/Applications/Cam to API.app/Contents/Helpers/camtoapi`.
+`snapapi --help` lists the rest. Until there is a Homebrew cask, it is at `/Applications/SnapAPI.app/Contents/Helpers/snapapi`.
 
 ## HTTP API and MCP
 
 Both are off by default, on 127.0.0.1:47350, and need the token from Settings, API. The address itself opens the docs, and `/openapi.json` has the description.
 
-    curl -s -X POST -H "Authorization: Bearer $(camtoapi token)" http://127.0.0.1:47350/v1/snap
+    curl -s -X POST -H "Authorization: Bearer $(snapapi token)" http://127.0.0.1:47350/v1/snap
 
 With form values, send a JSON body like `{"values": {"sku": "4006381333931", "checked": true}}`. `scanned_text` puts a barcode in the first empty text field. The status lists the form's fields.
 
@@ -83,21 +83,21 @@ The MCP server at `/mcp` has the same calls as tools: `snap`, `status`, `list_de
 
 The ones that change something need Let agents change settings, in Settings, API: off, for 45 minutes, or always. It covers the HTTP API too. Agents can set header and parameter values but never read them, can't change the token, the MCP switch or this permission, and a destination moved to another server loses its old values. If one value in a call is wrong, nothing changes.
 
-The server, MCP and the docs page come from [fermium-api](https://github.com/Fermium/fermium-api), like in the other apps. Their default ports are 47311 for Peel Good Inc., 47320 for Wallboard, 47340 for Holler and 47350 here. 0.1.0 used Holler's, and moves to 47350 when it is updated.
+The server, MCP and the docs page come from [fermium-api](https://github.com/Fermium/fermium-api), like in the other apps. Their default ports are 47311 for Peel Good Inc., 47320 for Wallboard, 47340 for Holler and 47350 here.
 
 ## Scripting
 
-Everything in the menu, Settings and History can be scripted, from Script Editor, Shortcuts or JavaScript for Automation. Script Editor shows the whole dictionary with File, Open Dictionary. macOS asks once for each app that wants to control Cam to API.
+Everything in the menu, Settings and History can be scripted, from Script Editor, Shortcuts or JavaScript for Automation. Script Editor shows the whole dictionary with File, Open Dictionary. macOS asks once for each app that wants to control SnapAPI.
 
 ```applescript
-tell application "Cam to API"
+tell application "SnapAPI"
 	set r to take snapshot with values {sku:"4006381333931", checked:true}
 	if state of r is "failed" then get problem of snapshot 1
 end tell
 ```
 
 ```applescript
-tell application "Cam to API"
+tell application "SnapAPI"
 	set d to make new destination with properties {name:"Archive", folder path:"/Users/me/Pictures/Bench", image format:"AVIF"}
 	set file name template of d to "{date}/{form.sku}"
 	test destination d
@@ -107,7 +107,7 @@ end tell
 ```
 
 ```javascript
-const app = Application("Cam to API")
+const app = Application("SnapAPI")
 app.saveSnapshot({to: Path("/tmp/bench.png")})
 app.snapshots.whose({state: "failed"})().map(s => s.problem())
 ```
@@ -119,7 +119,7 @@ app.snapshots.whose({state: "failed"})().map(s => s.problem())
 
 ## Files
 
-`~/Library/Application Support/Cam to API` has `settings.json`, `logo.png`, `counter`, `queue` and `history`. The log is in `~/Library/Logs/Cam to API`. `CAMTOAPI_SUPPORT_DIR` moves the first one, for tests.
+`~/Library/Application Support/SnapAPI` has `settings.json`, `logo.png`, `counter`, `queue` and `history`. The log is in `~/Library/Logs/SnapAPI`. `SNAPAPI_SUPPORT_DIR` moves the first one, for tests.
 
 ## Build
 
@@ -128,8 +128,8 @@ app.snapshots.whose({state: "failed"})().map(s => s.problem())
 
 `--disable-keychain` stops SwiftPM from asking for a github.com password it doesn't need. The tests use drawn frames and a local server, never a camera.
 
-`"build/Cam to API.app/Contents/MacOS/CamToAPI" --snapshots <folder>` draws every screen offscreen. `--run-scripts <folder>` runs the scripts in a folder against a pretend app, with no camera, Keychain or windows. The tests use it.
+`"build/SnapAPI.app/Contents/MacOS/SnapAPI" --snapshots <folder>` draws every screen offscreen. `--run-scripts <folder>` runs the scripts in a folder against a pretend app, with no camera, Keychain or windows. The tests use it.
 
-- `Sources/CamCore`: the pipeline, cron, the queue, the history and the command line, without windows or a camera
-- `Sources/CamToAPIApp`: the app, the real camera, the HTTP API and MCP
-- `Sources/camtoapi`: the command
+- `Sources/SnapCore`: the pipeline, cron, the queue, the history and the command line, without windows or a camera
+- `Sources/SnapAPIApp`: the app, the real camera, the HTTP API and MCP
+- `Sources/snapapi`: the command

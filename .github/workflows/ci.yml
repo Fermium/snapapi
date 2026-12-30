@@ -23,11 +23,11 @@ jobs:
     if: github.event.pull_request.draft != true
     uses: Fermium/fermium-kit/.github/workflows/mac-ci.yml@v0.4.5
     with:
-      slug: cam-to-api
+      slug: snapapi
       kit-ref: v0.4.5
       smoke: |
         swift run --package-path .build/checkouts/fermium-kit copycheck Sources
-        "build/Cam to API.app/Contents/Helpers/camtoapi" --version
+        "build/SnapAPI.app/Contents/Helpers/snapapi" --version
     secrets: inherit
     permissions:
       contents: read
