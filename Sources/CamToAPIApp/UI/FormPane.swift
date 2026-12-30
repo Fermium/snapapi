@@ -113,8 +113,12 @@ struct FieldForm: View {
                         }
                     }
                 } footer: {
-                    if field.type == .text, field.fromBuBuCode {
-                        Note(BuBuCode.isInstalled ? "Adds a scan button, and scanned barcodes go here first" : "BuBuCode isn't installed")
+                    if field.type == .text {
+                        HStack(spacing: 4) {
+                            Note("Enables using BuBuCode to scan barcodes")
+                            Link("Link", destination: URL(string: "https://fermium.ltd.uk/apps/bubucode/")!)
+                                .font(.callout).foregroundStyle(Style.accent)
+                        }
                     }
                 }
                 if field.type == .choice {
