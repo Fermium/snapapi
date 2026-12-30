@@ -20,24 +20,24 @@ extension CamAPI {
         Field("form_on", .boolean("Whether the form asks for data")),
         Field("show_snapshots", .boolean("Show each snapshot under the menu bar icon")),
         Field("start_at_login", .boolean()),
-        Field("http_on", .boolean("The HTTP API. MCP can't be switched off or on this way")),
-        Field("port", .integer("The port of the HTTP API and MCP. Reconnect on the new one", min: 1024, max: 65535)),
+        Field("http_on", .boolean("The HTTP API\nMCP can't be switched off or on this way")),
+        Field("port", .integer("The port of the HTTP API and MCP\nReconnect on the new one", min: 1024, max: 65535)),
     ]
 
     private static let destinationFields: [Field] = [
         Field("name", .string()), Field("kind", .string("Fixed once made", values: ["url", "folder"])),
-        Field("url", .string("A template. Moving to another server clears the header and parameter values")),
-        Field("folder", .string("The full path of a folder that exists")), Field("file_name", .string("A template like {date}/{form.sku}. Empty means automatic for a URL")),
+        Field("url", .string("A template\nMoving to another server clears the header and parameter values")),
+        Field("folder", .string("The full path of a folder that exists")), Field("file_name", .string("A template like {date}/{form.sku}\nEmpty means automatic for a URL")),
         Field("method", .string(values: ["POST", "PUT"])), Field("body", .string("multipart is a form with a file, raw is only the image", values: ["multipart", "raw"])),
         Field("file_field", .string("The form field with the file")), Field("format", .string(values: ImageFormat.allCases.map(\.rawValue))),
         Field("quality", .number("PNG ignores it", min: 0.1, max: 1)), Field("timeout", .number("Seconds", min: 1, max: 600)),
         Field("on_failure", .string(values: ["queue", "drop"])), Field("max_retry_seconds", .number(min: 1, max: 2_592_000)),
-        Field("headers", .object([], "Names and values to set, null deletes one. Others stay. Values are templates, kept in the Keychain and never returned")),
+        Field("headers", .object([], "Names and values to set, null deletes one\nOthers stay\nValues are templates, kept in the Keychain and never returned")),
         Field("parameters", .object([], "Like headers: form fields sent with the file, or query parameters when the body is raw")),
     ]
 
     private static let formFields: [Field] = [
-        Field("label", .string()), Field("key", .string("Its name in templates, as {form.key}. Made from the label if left out")), Field("type", .string(values: FieldType.allCases.map(\.rawValue))),
+        Field("label", .string()), Field("key", .string("Its name in templates, as {form.key}\nMade from the label if left out")), Field("type", .string(values: FieldType.allCases.map(\.rawValue))),
         Field("required", .boolean()), Field("default_value", .string("true or false for a toggle, one of the options for a choice")), Field("options", .array(.string(), "For a choice, at least two")),
         Field("scan", .boolean("A text field with a BuBuCode scan button")), Field("position", .integer("Its place in the form, from 1", min: 1)),
     ]
@@ -60,16 +60,16 @@ extension CamAPI {
             e.snippets = [Snippet(command: ["curl -s", verb == .get ? nil : "-X \(verb.rawValue)", tokenCommand, data, "{base}\(path.replacingOccurrences(of: "{id}", with: "ID"))"].compactMap { $0 }.joined(separator: " "))]
             return e
         }
-        let either = Field("id", .string("The id or name of the one to change. Leave out to add one"))
+        let either = Field("id", .string("The id or name of the one to change\nLeave out to add one"))
         return [
-            make(.get, "/v1/settings", "get_settings", "Settings", "Every setting, the cameras with their formats and the form's fields. Secrets are left out", returns: "Settings"),
-            make(.patch, "/v1/settings", "update_settings", "Change settings", "Changes the settings given and no others. If one is wrong, nothing changes\n\(needs)", returns: "Settings",
+            make(.get, "/v1/settings", "get_settings", "Settings", "Every setting, the cameras with their formats and the form's fields\nSecrets are left out", returns: "Settings"),
+            make(.patch, "/v1/settings", "update_settings", "Change settings", "Changes the settings given and no others\nIf one is wrong, nothing changes\n\(needs)", returns: "Settings",
                  fields: settingsFields, example: .object([("timer_on", true), ("timer_seconds", 600)])),
-            make(.post, "/v1/destinations", "save_destination", "Save a destination", "Adds a URL or a folder, or changes the one with the given id or name. Fields left out stay as they are\n\(needs)", returns: "Destinations",
+            make(.post, "/v1/destinations", "save_destination", "Save a destination", "Adds a URL or a folder, or changes the one with the given id or name\nFields left out stay as they are\n\(needs)", returns: "Destinations",
                  fields: [either] + destinationFields, example: .object([("name", "Archive"), ("kind", "folder"), ("folder", "/Users/me/Pictures"), ("file_name", "{date}/{time}"), ("format", "avif")])),
             make(.patch, "/v1/destinations/{id}", "change_destination", "Change a destination", "Changes the fields given and no others\n\(needs)", returns: "Destinations",
                  fields: destinationFields, example: .object([("quality", .number(0.6))]), isTool: false),
-            make(.delete, "/v1/destinations/{id}", "delete_destination", "Delete a destination", "Also throws away its queue and its secrets. Files in a folder stay\n\(needs)", returns: "Destinations"),
+            make(.delete, "/v1/destinations/{id}", "delete_destination", "Delete a destination", "Also throws away its queue and its secrets\nFiles in a folder stay\n\(needs)", returns: "Destinations"),
             make(.post, "/v1/form/fields", "save_form_field", "Save a form field", "Adds a field to the form, or changes the one with the given id, key or label\n\(needs)", returns: "Settings",
                  fields: [either] + formFields, example: .object([("label", "Part number"), ("key", "sku"), ("required", true), ("scan", true)])),
             make(.patch, "/v1/form/fields/{id}", "change_form_field", "Change a form field", "Changes the fields given and no others\n\(needs)", returns: "Settings",
@@ -98,7 +98,7 @@ extension AppModel {
         if name == .settings { return settingsJSON }
         guard settings.mayChangeSettings() else {
             AppLog.warning("api", "\(name.rawValue) refused, changing settings is off")
-            throw CommandError(code: "permission_required", message: "Changing settings is off. Ask the person at the Mac to set Let agents change settings in Cam to API, Settings, API to For 45 minutes or Always")
+            throw CommandError(code: "permission_required", message: "Changing settings is off\nAsk the person at the Mac to set Let agents change settings in Cam to API, Settings, API to For 45 minutes or Always")
         }
         let given = pairs.map { ($0.0, $0.1.plain) }
         do {
