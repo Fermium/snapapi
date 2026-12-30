@@ -5,6 +5,7 @@ import FermiumUI
 import SwiftUI
 
 /// Offscreen pictures of every screen, with a drawn frame and made up settings: `SnapAPI --snapshots <folder>`.
+/// SNAPAPI_SHOTS_PHOTO is a 16:9 picture of the packing bench to use as the camera, for the website. Its settings match that scene.
 /// It reads no camera, no Keychain and none of the user's files.
 @MainActor
 enum Shots {
@@ -46,7 +47,7 @@ enum Shots {
             .init(name: name, make: {
                 let model = sample(folder.appendingPathComponent(name))
                 let picture = (try? Pipeline.render(model.cameraFrame!, edit: model.editor.edit, logo: model.logo)) ?? model.cameraFrame!
-                let controller = FormController(FormRequest(capture: UUID(), picture: picture, form: data, values: ["sku": "4006381333931", "lot": "", "checked": "true", "grade": "A"]),
+                let controller = FormController(FormRequest(capture: UUID(), picture: picture, form: data, values: answers),
                                                 scanner: model.scanner) { _ in }
                 let content = controller.window.contentView!
                 let w = StillWindow(contentRect: controller.window.contentLayoutRect, styleMask: controller.window.styleMask, backing: .buffered, defer: false)
@@ -62,7 +63,9 @@ enum Shots {
             .init(name: name, make: {
                 let model = sample(folder.appendingPathComponent(name))
                 let picture = (try? Pipeline.render(model.cameraFrame!, edit: model.editor.edit, logo: model.logo)) ?? model.cameraFrame!
-                let host = NSHostingController(rootView: ResultPopup(image: NSImage(cgImage: picture, size: .zero), title: "Workshop log", detail: "1613 × 886, Shortcut", footer: footer, phase: phase) {})
+                let host = NSHostingController(rootView: ResultPopup(image: NSImage(cgImage: picture, size: .zero), title: destinations[0].title, detail: "\(picture.width) × \(picture.height), Shortcut", footer: footer, phase: phase) {})
+                // A popover has no title bar to keep clear of.
+                host.safeAreaRegions = []
                 let w = StillWindow(contentRect: .zero, styleMask: [.titled, .fullSizeContentView], backing: .buffered, defer: false)
                 w.titlebarAppearsTransparent = true
                 w.titleVisibility = .hidden
@@ -75,9 +78,10 @@ enum Shots {
             pane("editor-crop", "Editor"),
             pane("editor-masks", "Editor") { $0.editor.tool = .mask; $0.editor.selectedMask = $0.editor.edit.masks.first?.id },
             pane("editor-logo", "Editor") { $0.editor.tool = .logo },
+            pane("editor-rotated", "Editor") { $0.turn(to: 1) },
             pane("triggers", "Triggers"),
             pane("destinations", "Destinations"),
-            form("template-editing", DestinationDraft(destinations[0], secrets: DestinationSecrets(query: "lot={form.lot}", headers: [headerID: "example value"], parameters: [parameterID: "{camera} {resolution}"]))),
+            form("template-editing", DestinationDraft(destinations[0], secrets: DestinationSecrets(query: photo == nil ? "lot={form.lot}" : "tracking={form.tracking}", headers: [headerID: "example value"], parameters: [parameterID: "{camera} {resolution}"]))),
             form("folder-destination", DestinationDraft(destinations[2])),
             pane("form", "Form"),
             field("form-field", data.fields[3]),
@@ -104,13 +108,32 @@ enum Shots {
 
     private static let headerID = UUID(), parameterID = UUID()
     private static var held: [FormController] = []
-    private static let data = FormSettings(on: true, fields: [
+    private static let photo: CGImage? = ProcessInfo.processInfo.environment["SNAPAPI_SHOTS_PHOTO"]
+        .flatMap { try? Data(contentsOf: URL(fileURLWithPath: $0)) }.flatMap { Pipeline.decode($0) }
+    private static let data = photo == nil ? workshop : packing
+    private static let answers = photo == nil ? ["sku": "4006381333931", "lot": "", "checked": "true", "grade": "A"]
+        : ["order": "SO-20418", "tracking": "738429106653", "fragile": "true", "contents": "Complete"]
+    private static let packing = FormSettings(on: true, fields: [
+        FormField(label: "Order", key: "order", required: true),
+        FormField(label: "Tracking barcode", key: "tracking", required: true, fromBuBuCode: true),
+        FormField(label: "Fragile sticker", key: "fragile", type: .toggle, defaultValue: "true"),
+        FormField(label: "Contents", key: "contents", type: .choice, required: true, options: ["Complete", "Short", "Damaged"]),
+    ])
+    private static let workshop = FormSettings(on: true, fields: [
         FormField(label: "Part number", key: "sku", required: true, fromBuBuCode: true),
         FormField(label: "Lot", key: "lot"),
         FormField(label: "Checked", key: "checked", type: .toggle, defaultValue: "true"),
         FormField(label: "Grade", key: "grade", type: .choice, required: true, options: ["A", "B", "Rework"]),
     ])
-    private static let destinations = [
+    private static let destinations = photo == nil ? workshopDestinations : packingDestinations
+    private static let packingDestinations = [
+        Destination(name: "Order system", fileName: "{form.order}_{counter}", url: "https://api.example.com/v1/orders/{form.order}/photos", headers: [HeaderName(id: headerID, name: "Authorization")],
+                    parameters: [HeaderName(id: parameterID, name: "source")], formKeys: ["order"],
+                    encoding: Encoding(format: .avif, quality: 0.6)),
+        Destination(name: "Bench display", url: "http://display.local:8080/snapshot", method: .put, body: .raw, onFailure: .drop),
+        Destination(kind: .folder, folder: NSHomeDirectory() + "/Pictures/Packing", fileName: "{date}/{form.order}_{time}", formKeys: ["order"], encoding: Encoding(format: .webp)),
+    ]
+    private static let workshopDestinations = [
         Destination(name: "Workshop log", fileName: "{form.sku}_{counter}", url: "https://api.example.com/v1/parts/{form.sku}", headers: [HeaderName(id: headerID, name: "Authorization")],
                     parameters: [HeaderName(id: parameterID, name: "source")], formKeys: ["sku"],
                     encoding: Encoding(format: .avif, quality: 0.6)),
@@ -119,7 +142,7 @@ enum Shots {
     ]
 
     private static func sample(_ folder: URL) -> AppModel {
-        let camera = CameraInfo(id: "sample", name: "Studio Webcam", formats: [CaptureFormat(kind: .video, width: 1920, height: 1080)])
+        let camera = CameraInfo(id: "sample", name: photo == nil ? "Studio Webcam" : "USB Camera", formats: [CaptureFormat(kind: .video, width: 1920, height: 1080)])
         let model = AppModel(.init(support: folder, store: MemoryStore(), source: { _ in SyntheticFrameSource() }, cameras: { [camera] }, access: { .granted }, live: false))
         model.settings.cameraID = camera.id
         model.settings.format = camera.formats[0]
@@ -130,11 +153,17 @@ enum Shots {
         model.settings.form = data
         model.settings.httpOn = true
         model.settings.mcpOn = true
-        let bench = Bench.image(width: 1920, height: 1080)
-        if let logo = Bench.logo(), let png = try? Pipeline.encode(logo, Encoding(format: .png)) { try? model.setLogo(png) }
-        let crop = UnitRect(x: 0.07, y: 0.1, width: 0.84, height: 0.82)
-        model.editor.edit = Edit(crop: crop, masks: [Mask(rect: UnitRect(x: 0.61, y: 0.17, width: 0.2, height: 0.26))],
-                                 logo: LogoPlacement(x: 0.035, y: 0.05, width: 0.17))
+        let bench = photo ?? Bench.image(width: 1920, height: 1080)
+        if let logo = Bench.logo(photo == nil ? "BENCH 4" : "BENCH 2"), let png = try? Pipeline.encode(logo, Encoding(format: .png)) { try? model.setLogo(png) }
+        if photo != nil {
+            // The mask hides the name and address on the shipping label, and leaves the barcode.
+            model.editor.edit = Edit(crop: UnitRect(x: 0.03, y: 0.0, width: 0.92, height: 1), masks: [Mask(rect: UnitRect(x: 0.054, y: 0.368, width: 0.127, height: 0.102))],
+                                     logo: LogoPlacement(x: 0.025, y: 0.045, width: 0.16))
+        } else {
+            let crop = UnitRect(x: 0.07, y: 0.1, width: 0.84, height: 0.82)
+            model.editor.edit = Edit(crop: crop, masks: [Mask(rect: UnitRect(x: 0.61, y: 0.17, width: 0.2, height: 0.26))],
+                                     logo: LogoPlacement(x: 0.035, y: 0.05, width: 0.17))
+        }
         model.sample(frame: bench, records: records(folder, bench, model.editor.edit, model.logo))
         model.api.pretend(.running(port: model.settings.port), token: "sample")
         return model
@@ -217,14 +246,14 @@ private enum Bench {
         }!
     }
 
-    static func logo() -> CGImage? {
+    static func logo(_ name: String) -> CGImage? {
         draw(600, 200) { c in
             box(c, 0, 0, 600, 200, 40, (0.10, 0.11, 0.12))
             c.setStrokeColor(CGColor(srgbRed: 1, green: 1, blue: 1, alpha: 1))
             c.setLineWidth(14)
             c.strokeEllipse(in: CGRect(x: 44, y: 50, width: 100, height: 100))
             box(c, 84, 90, 20, 20, 10, (1, 1, 1))
-            let text = NSAttributedString(string: "BENCH 4", attributes: [.font: NSFont.systemFont(ofSize: 84, weight: .semibold), .foregroundColor: NSColor.white])
+            let text = NSAttributedString(string: name, attributes: [.font: NSFont.systemFont(ofSize: 84, weight: .semibold), .foregroundColor: NSColor.white])
             NSGraphicsContext.saveGraphicsState()
             NSGraphicsContext.current = NSGraphicsContext(cgContext: c, flipped: false)
             text.draw(at: CGPoint(x: 178, y: 48))

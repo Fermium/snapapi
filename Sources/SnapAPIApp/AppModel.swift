@@ -368,12 +368,12 @@ final class AppModel {
     /// Saves a picture for a script. A name that is taken is refused, also when it was free a moment ago.
     func savePicture(to file: URL, _ encoding: Encoding) async throws {
         let image = try await engine.picture()
-        try await Task.detached {
+        try await blocking {
             let data = try Pipeline.encode(image, encoding)
             do { try data.write(to: file, options: .withoutOverwriting) } catch CocoaError.fileWriteFileExists { throw ScriptError("That file exists already") } catch {
                 throw ScriptError("Can't write the file")
             }
-        }.value
+        }
     }
 
     // MARK: Form

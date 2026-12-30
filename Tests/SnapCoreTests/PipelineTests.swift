@@ -115,10 +115,14 @@ import Testing
         #expect(p[80, 20] == red)
     }
 
-    @Test(arguments: ImageFormat.allCases) func everyFormatDecodesToTheRightSizeAndPicture(_ format: ImageFormat) throws {
+    /// Off Swift's shared threads, like the app does it. Apple's AVIF encoder needs one of them itself: with an encode waiting
+    /// on each, as on a CI Mac with three, it never finishes.
+    private func encoded(_ image: CGImage, _ encoding: Encoding) async throws -> Data { try await blocking { try Pipeline.encode(image, encoding) } }
+
+    @Test(arguments: ImageFormat.allCases) func everyFormatDecodesToTheRightSizeAndPicture(_ format: ImageFormat) async throws {
         // Odd sizes on purpose: chroma subsampling must not round them.
         let source = SyntheticFrameSource.quadrants(width: 321, height: 181)!
-        let data = try Pipeline.encode(source, Encoding(format: format, quality: 0.8))
+        let data = try await encoded(source, Encoding(format: format, quality: 0.8))
         let read = try #require(CGImageSourceCreateWithData(data as CFData, nil))
         let expected = ["jpeg": "public.jpeg", "png": "public.png", "avif": "public.avif", "webp": "org.webmproject.webp"][format.rawValue]
         #expect(CGImageSourceGetType(read) as String? == expected)
@@ -130,7 +134,7 @@ import Testing
         #expect(p.isNear(280, 140, white))
     }
 
-    @Test(arguments: [ImageFormat.jpeg, .avif, .webp]) func lowerQualityIsSmaller(_ format: ImageFormat) throws {
+    @Test(arguments: [ImageFormat.jpeg, .avif, .webp]) func lowerQualityIsSmaller(_ format: ImageFormat) async throws {
         let c = Pipeline.context(400, 300, alpha: .noneSkipLast)!
         var seed: UInt64 = 7
         for _ in 0..<600 {
@@ -139,8 +143,8 @@ import Testing
             c.fill(CGRect(x: next() * 400, y: next() * 300, width: 40, height: 30))
         }
         let image = c.makeImage()!
-        let low = try Pipeline.encode(image, Encoding(format: format, quality: 0.2)).count
-        let high = try Pipeline.encode(image, Encoding(format: format, quality: 0.95)).count
+        let low = try await encoded(image, Encoding(format: format, quality: 0.2)).count
+        let high = try await encoded(image, Encoding(format: format, quality: 0.95)).count
         #expect(low < high * 3 / 4)
     }
 
@@ -148,9 +152,9 @@ import Testing
         #expect(throws: PipelineError.cannotEncode(.webp)) { try Pipeline.encode(solid(16_384, 1, 0, 0, 0), Encoding(format: .webp)) }
     }
 
-    @Test func encodedFilesCarryNoCameraMetadata() throws {
+    @Test func encodedFilesCarryNoCameraMetadata() async throws {
         for format in ImageFormat.allCases {
-            let data = try Pipeline.encode(frame, Encoding(format: format))
+            let data = try await encoded(frame, Encoding(format: format))
             let source = CGImageSourceCreateWithData(data as CFData, nil)!
             let properties = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [String: Any] ?? [:]
             #expect(properties[kCGImagePropertyGPSDictionary as String] == nil)
