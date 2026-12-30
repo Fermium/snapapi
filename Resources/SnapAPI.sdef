@@ -1,0 +1,238 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE dictionary SYSTEM "file://localhost/System/Library/DTDs/sdef.dtd">
+<dictionary title="SnapAPI">
+    <suite name="Standard Suite" code="????" description="Commands every scriptable app has">
+        <command name="count" code="corecnte" description="Count the elements of an object">
+            <cocoa class="NSCountCommand"/>
+            <direct-parameter type="specifier" requires-access="r" description="What to count"/>
+            <parameter name="each" code="kocl" type="type" optional="yes" description="The kind of object to count" hidden="yes"><cocoa key="ObjectClass"/></parameter>
+            <result type="integer"/>
+        </command>
+        <command name="exists" code="coredoex" description="Whether an object exists">
+            <cocoa class="NSExistsCommand"/>
+            <direct-parameter type="any" requires-access="r"/>
+            <result type="boolean"/>
+        </command>
+        <command name="set" code="coresetd" description="Change a property" hidden="yes">
+            <cocoa class="SnapSetCommand"/>
+            <direct-parameter type="specifier" requires-access="w"/>
+            <parameter name="to" code="data" type="any"><cocoa key="Value"/></parameter>
+        </command>
+        <command name="make" code="corecrel" description="Make a mask, a destination, a header, a parameter or a form field">
+            <cocoa class="SnapMakeCommand"/>
+            <parameter name="new" code="kocl" type="type" description="The kind of object"><cocoa key="ObjectClass"/></parameter>
+            <parameter name="at" code="insh" type="location specifier" optional="yes" description="Where, for a header or a parameter: the destination"><cocoa key="Location"/></parameter>
+            <parameter name="with properties" code="prdt" type="record" optional="yes" description="Its first properties"><cocoa key="KeyDictionary"/></parameter>
+            <result type="specifier" description="The new object"/>
+        </command>
+        <command name="delete" code="coredelo" description="Delete a mask, a destination, a header, a parameter or a form field">
+            <cocoa class="SnapDeleteCommand"/>
+            <direct-parameter type="specifier"/>
+        </command>
+        <command name="quit" code="aevtquit" description="Quit SnapAPI"><cocoa class="NSQuitCommand"/></command>
+    </suite>
+    <suite name="SnapAPI" code="CamA" description="Take snapshots and send them to your destinations">
+        <record-type name="snapshot result" code="SnRs" description="What happened to a snapshot">
+            <property name="id" code="ID  " type="text" description="The snapshot's id, as in the history"/>
+            <property name="state" code="Stat" type="text" description="sent, queued, waiting for form, skipped or failed"/>
+        </record-type>
+        <command name="take snapshot" code="CamASnap" description="Take a snapshot and send it to every destination">
+            <cocoa class="SnapTakeSnapshotCommand"/>
+            <parameter name="with values" code="Valu" type="any" optional="yes" description='A record with values for the form, by field key, like {sku:"A1", checked:true}'><cocoa key="values"/></parameter>
+            <parameter name="scanned text" code="ScnT" type="text" optional="yes" description="A barcode's text, for the first empty text field"><cocoa key="scannedText"/></parameter>
+            <result type="snapshot result" description="The snapshot's id and state"/>
+        </command>
+        <command name="save snapshot" code="CamASvSn" description="Take a snapshot and save it as a file, without sending it or opening the form">
+            <cocoa class="SnapSaveSnapshotCommand"/>
+            <parameter name="to" code="kfil" type="file" optional="yes" description="The new file, which must not exist yet"><cocoa key="file"/></parameter>
+            <parameter name="in format" code="IFmt" type="text" optional="yes" description="JPEG, PNG, AVIF or WebP, else from the file's extension"><cocoa key="format"/></parameter>
+            <parameter name="with quality" code="Qual" type="integer" optional="yes" description="10 to 100, 80 if left out"><cocoa key="quality"/></parameter>
+            <result type="text" description="The file's POSIX path"/>
+        </command>
+        <command name="test destination" code="CamATsDs" description="Send a drawn test picture to one destination, once">
+            <cocoa class="SnapTestDestinationCommand"/>
+            <direct-parameter description="The destination, or its name"><type type="text"/><type type="destination"/></direct-parameter>
+            <result type="text" description="The server's answer, or the name of the saved file"/>
+        </command>
+        <command name="fill template" code="CamAFlTm" description="Fill in a template with the current camera, size and time and example form values">
+            <cocoa class="SnapFillTemplateCommand"/>
+            <direct-parameter type="text" description="The template, like {date}/{form.sku}"/>
+            <parameter name="used as" code="UsAs" type="text" optional="yes" description="text, file name, URL or header. Each makes values safe in its own way"><cocoa key="use"/></parameter>
+            <parameter name="in format" code="IFmt" type="text" optional="yes" description="The image format for {format} and the extension"><cocoa key="format"/></parameter>
+            <result type="text" description="The result"/>
+        </command>
+        <command name="retry queue" code="CamARtQu" description="Try the waiting pictures again now">
+            <cocoa class="SnapRetryQueueCommand"/>
+            <parameter name="for destination" code="FDst" optional="yes" description="Only this destination, or its name"><cocoa key="destination"/><type type="text"/><type type="destination"/></parameter>
+        </command>
+        <command name="clear queue" code="CamAClQu" description="Throw away the waiting pictures">
+            <cocoa class="SnapClearQueueCommand"/>
+            <parameter name="for destination" code="FDst" optional="yes" description="Only this destination, or its name"><cocoa key="destination"/><type type="text"/><type type="destination"/></parameter>
+        </command>
+        <command name="clear history" code="CamAClHi" description="Empty the history">
+            <cocoa class="SnapClearHistoryCommand"/>
+        </command>
+        <command name="remove logo" code="CamARmLg" description="Remove the logo">
+            <cocoa class="SnapRemoveLogoCommand"/>
+        </command>
+        <command name="renew API token" code="CamARnTk" description="Make a new token for the HTTP API and MCP. The old one stops working">
+            <cocoa class="SnapRenewTokenCommand"/>
+        </command>
+        <command name="show settings" code="CamAShSt" description="Open Settings">
+            <cocoa class="SnapShowSettingsCommand"/>
+            <parameter name="pane" code="Pane" type="text" optional="yes" description="Camera, Editor, Triggers, Form, Destinations, History, API or About"><cocoa key="pane"/></parameter>
+        </command>
+        <class name="application" code="capp" description="SnapAPI">
+            <cocoa class="SnapApplication"/>
+            <element type="camera" access="r"><cocoa key="scriptCameras"/></element>
+            <element type="mask"><cocoa key="scriptMasks"/></element>
+            <element type="trigger" access="r"><cocoa key="scriptTriggers"/></element>
+            <element type="destination"><cocoa key="scriptDestinations"/></element>
+            <element type="form field"><cocoa key="scriptFormFields"/></element>
+            <element type="queue item" access="r"><cocoa key="scriptQueueItems"/></element>
+            <element type="snapshot" access="r"><cocoa key="scriptSnapshots"/></element>
+            <property name="name" code="pnam" type="text" access="r" description="The app's name"><cocoa key="scriptName"/></property>
+            <property name="version" code="vers" type="text" access="r" description="The app's version"><cocoa key="scriptVersion"/></property>
+            <property name="frontmost" code="pisf" type="boolean" access="r" description="Whether the app is in front"><cocoa key="isActive"/></property>
+            <property name="current camera" code="CCam" type="camera" description="The camera in use"><cocoa key="currentCamera"/></property>
+            <property name="automatic camera" code="ACam" type="boolean" description="Whether macOS picks the camera"><cocoa key="automaticCamera"/></property>
+            <property name="current format" code="CFmt" type="picture format" description="The picture size in use"><cocoa key="currentFormat"/></property>
+            <property name="automatic format" code="AFmt" type="boolean" description="Whether the largest video size is used"><cocoa key="automaticFormat"/></property>
+            <property name="camera access" code="CAcc" type="text" access="r" description="allowed, denied or not asked"><cocoa key="cameraAccess"/></property>
+            <property name="camera on" code="CmOn" type="boolean" access="r" description="Whether the camera is on right now"><cocoa key="cameraOn"/></property>
+            <property name="rotation" code="Rotn" type="integer" description="Degrees clockwise: 0, 90, 180 or 270. The crop and the masks turn along"><cocoa key="rotation"/></property>
+            <property name="crop area" code="Crop" description="Left, top, width and height, as fractions of the turned picture"><cocoa key="cropArea"/><type type="real" list="yes"/></property>
+            <property name="logo set" code="LgOn" type="boolean" access="r" description="Whether there is a logo"><cocoa key="logoSet"/></property>
+            <property name="logo file" code="LgFl" type="file" description="The logo, a PNG. Setting it copies the file"><cocoa key="logoFile"/></property>
+            <property name="logo position" code="LgPs" description="Left, top and width, as fractions of the cropped picture"><cocoa key="logoPosition"/><type type="real" list="yes"/></property>
+            <property name="form enabled" code="FmOn" type="boolean" description="Whether the form asks for data"><cocoa key="formEnabled"/></property>
+            <property name="form open" code="FmOp" type="boolean" access="r" description="Whether the form is open. Every trigger is skipped until it closes"><cocoa key="formOpen"/></property>
+            <property name="show snapshots" code="ShSn" type="boolean" description="Whether each snapshot is shown under the menu bar icon"><cocoa key="showSnapshots"/></property>
+            <property name="start at login" code="Logn" type="boolean" description="Whether the app starts at login"><cocoa key="startAtLogin"/></property>
+            <property name="HTTP API enabled" code="HtOn" type="boolean" description="Whether the local HTTP API is on"><cocoa key="httpEnabled"/></property>
+            <property name="MCP enabled" code="McOn" type="boolean" description="Whether the MCP server is on"><cocoa key="mcpEnabled"/></property>
+            <property name="API port" code="APrt" type="integer" description="The port of both, 1024 to 65535"><cocoa key="apiPort"/></property>
+            <property name="API status" code="ApSt" type="text" access="r" description="What the local server is doing"><cocoa key="apiStatus"/></property>
+            <property name="API address" code="ApAd" type="text" access="r" description="The address of the HTTP API"><cocoa key="apiAddress"/></property>
+            <property name="API token set" code="TkSt" type="boolean" access="r" description="Whether there is a token. It can't be read"><cocoa key="apiTokenSet"/></property>
+            <property name="last problem" code="LPrb" access="r" description="Why the latest capture failed"><cocoa key="lastProblem"/><type type="text"/><type type="missing value"/></property>
+        </class>
+        <class name="camera" plural="cameras" code="Camr" description="A connected camera">
+            <cocoa class="SnapScriptCamera"/>
+            <property name="class" code="pcls" type="type" access="r" description="Its class"><cocoa key="scriptClass"/></property>
+            <element type="picture format" access="r"><cocoa key="scriptFormats"/></element>
+            <property name="id" code="ID  " type="text" access="r" description="Its unique id"><cocoa key="uniqueID"/></property>
+            <property name="name" code="pnam" type="text" access="r" description="Its name"><cocoa key="name"/></property>
+        </class>
+        <class name="picture format" plural="picture formats" code="PFmt" description="A picture size a camera offers">
+            <cocoa class="SnapScriptFormat"/>
+            <property name="class" code="pcls" type="type" access="r" description="Its class"><cocoa key="scriptClass"/></property>
+            <property name="id" code="ID  " type="text" access="r" description="Its unique id"><cocoa key="uniqueID"/></property>
+            <property name="name" code="pnam" type="text" access="r" description="Like 1920 x 1080 video"><cocoa key="name"/></property>
+            <property name="format kind" code="FKnd" type="text" access="r" description="video or photo"><cocoa key="formatKind"/></property>
+            <property name="pixel width" code="Wdth" type="integer" access="r" description="Its width"><cocoa key="pixelWidth"/></property>
+            <property name="pixel height" code="Hght" type="integer" access="r" description="Its height"><cocoa key="pixelHeight"/></property>
+        </class>
+        <class name="mask" plural="masks" code="Mask" description="An area that is always covered in black">
+            <cocoa class="SnapScriptMask"/>
+            <property name="class" code="pcls" type="type" access="r" description="Its class"><cocoa key="scriptClass"/></property>
+            <property name="id" code="ID  " type="text" access="r" description="Its unique id"><cocoa key="uniqueID"/></property>
+            <property name="area" code="Area" description="Left, top, width and height, as fractions of the turned picture"><cocoa key="area"/><type type="real" list="yes"/></property>
+        </class>
+        <class name="trigger" plural="triggers" code="Trig" description="Something that takes snapshots by itself. There are always three: timer, schedule and shortcut">
+            <cocoa class="SnapScriptTrigger"/>
+            <property name="class" code="pcls" type="type" access="r" description="Its class"><cocoa key="scriptClass"/></property>
+            <property name="id" code="ID  " type="text" access="r" description="Its unique id"><cocoa key="uniqueID"/></property>
+            <property name="name" code="pnam" type="text" access="r" description="timer, schedule or shortcut"><cocoa key="name"/></property>
+            <property name="enabled" code="Enab" type="boolean" description="Whether it is on"><cocoa key="enabled"/></property>
+            <property name="interval" code="Intv" description="Seconds between snapshots, for the timer"><cocoa key="interval"/><type type="real"/><type type="missing value"/></property>
+            <property name="cron expression" code="Cron" description="Minute, hour, day, month and weekday, for the schedule"><cocoa key="cronExpression"/><type type="text"/><type type="missing value"/></property>
+            <property name="key combination" code="KCmb" description="Like control-option-S, for the shortcut"><cocoa key="keyCombination"/><type type="text"/><type type="missing value"/></property>
+            <property name="next run" code="NRun" access="r" description="When the schedule fires next"><cocoa key="nextRun"/><type type="date"/><type type="missing value"/></property>
+        </class>
+        <class name="destination" plural="destinations" code="Dest" description="Where snapshots go: a URL or a folder">
+            <cocoa class="SnapScriptDestination"/>
+            <property name="class" code="pcls" type="type" access="r" description="Its class"><cocoa key="scriptClass"/></property>
+            <element type="header"><cocoa key="scriptHeaders"/></element>
+            <element type="parameter"><cocoa key="scriptParameters"/></element>
+            <property name="id" code="ID  " type="text" access="r" description="Its unique id"><cocoa key="uniqueID"/></property>
+            <property name="name" code="pnam" type="text" description="Its name"><cocoa key="name"/></property>
+            <property name="destination kind" code="DKnd" type="text" description="URL or folder. Fixed once made"><cocoa key="destinationKind"/></property>
+            <property name="address" code="Addr" type="text" description="The URL, a template. Reading leaves out the query. A new server clears the secret values"><cocoa key="address"/></property>
+            <property name="query set" code="QSet" type="boolean" access="r" description="Whether the address has a query, which can't be read"><cocoa key="querySet"/></property>
+            <property name="folder path" code="FPth" type="text" description="The folder's POSIX path"><cocoa key="folderPath"/></property>
+            <property name="file name template" code="FNam" type="text" description="The file's name, a template. Empty means automatic"><cocoa key="fileNameTemplate"/></property>
+            <property name="request method" code="RMth" type="text" description="POST or PUT"><cocoa key="requestMethod"/></property>
+            <property name="body kind" code="BKnd" type="text" description="form file or image only"><cocoa key="bodyKind"/></property>
+            <property name="file field" code="FFil" type="text" description="The form field with the file"><cocoa key="fileField"/></property>
+            <property name="image format" code="IFmt" type="text" description="JPEG, PNG, AVIF or WebP"><cocoa key="imageFormat"/></property>
+            <property name="image quality" code="IQal" type="integer" description="10 to 100. PNG ignores it"><cocoa key="imageQuality"/></property>
+            <property name="time limit" code="TLim" type="real" description="Seconds one request may take, 1 to 600"><cocoa key="timeLimit"/></property>
+            <property name="failure action" code="FAct" type="text" description="queue or drop"><cocoa key="failureAction"/></property>
+            <property name="maximum retry time" code="MRet" type="real" description="Seconds a queued picture may keep retrying"><cocoa key="maximumRetryTime"/></property>
+            <property name="queued count" code="QCnt" type="integer" access="r" description="Pictures waiting"><cocoa key="queuedCount"/></property>
+            <responds-to command="test destination"><cocoa method="testFromScript:"/></responds-to>
+        </class>
+        <class name="header" plural="headers" code="Head" description="A header sent with each request">
+            <cocoa class="SnapScriptHeader"/>
+            <property name="class" code="pcls" type="type" access="r" description="Its class"><cocoa key="scriptClass"/></property>
+            <property name="id" code="ID  " type="text" access="r" description="Its unique id"><cocoa key="uniqueID"/></property>
+            <property name="name" code="pnam" type="text" description="Its name"><cocoa key="name"/></property>
+            <property name="secret value" code="SVal" type="text" access="w" description="Its value, a template. It can be set but not read"><cocoa key="secretValue"/></property>
+            <property name="value set" code="VSet" type="boolean" access="r" description="Whether it has a value"><cocoa key="valueSet"/></property>
+        </class>
+        <class name="parameter" plural="parameters" code="Parm" description="A form field or query parameter sent with each picture">
+            <cocoa class="SnapScriptParameter"/>
+            <property name="class" code="pcls" type="type" access="r" description="Its class"><cocoa key="scriptClass"/></property>
+            <property name="id" code="ID  " type="text" access="r" description="Its unique id"><cocoa key="uniqueID"/></property>
+            <property name="name" code="pnam" type="text" description="Its name"><cocoa key="name"/></property>
+            <property name="secret value" code="SVal" type="text" access="w" description="Its value, a template. It can be set but not read"><cocoa key="secretValue"/></property>
+            <property name="value set" code="VSet" type="boolean" access="r" description="Whether it has a value"><cocoa key="valueSet"/></property>
+        </class>
+        <class name="form field" plural="form fields" code="FFld" description="A field of the form">
+            <cocoa class="SnapScriptFormField"/>
+            <property name="class" code="pcls" type="type" access="r" description="Its class"><cocoa key="scriptClass"/></property>
+            <property name="id" code="ID  " type="text" access="r" description="Its unique id"><cocoa key="uniqueID"/></property>
+            <property name="name" code="pnam" type="text" description="Its label"><cocoa key="name"/></property>
+            <property name="field key" code="FKey" type="text" description="Its name in templates, as {form.key}"><cocoa key="fieldKey"/></property>
+            <property name="field type" code="FTyp" type="text" description="text, toggle or choice"><cocoa key="fieldType"/></property>
+            <property name="required" code="Reqd" type="boolean" description="Whether it must be filled in"><cocoa key="isRequired"/></property>
+            <property name="starting value" code="StVl" type="text" description="What it starts with. true or false for a toggle"><cocoa key="startingValue"/></property>
+            <property name="choices" code="Chcs" description="The choices of a choice field"><cocoa key="choices"/><type type="text" list="yes"/></property>
+            <property name="fill from BuBuCode" code="FBub" type="boolean" description="Whether it has a scan button and gets scanned text first"><cocoa key="fillFromBuBuCode"/></property>
+            <property name="position" code="Posn" type="integer" description="Its place in the form, from 1"><cocoa key="position"/></property>
+        </class>
+        <class name="queue item" plural="queue items" code="QItm" description="A picture waiting for another try">
+            <cocoa class="SnapScriptQueueItem"/>
+            <property name="class" code="pcls" type="type" access="r" description="Its class"><cocoa key="scriptClass"/></property>
+            <property name="id" code="ID  " type="text" access="r" description="Its unique id"><cocoa key="uniqueID"/></property>
+            <property name="destination name" code="DNam" type="text" access="r" description="Where it goes"><cocoa key="destinationName"/></property>
+            <property name="date taken" code="DTkn" type="date" access="r" description="When it was taken"><cocoa key="dateTaken"/></property>
+            <property name="attempts" code="Atmp" type="integer" access="r" description="Tries so far"><cocoa key="attempts"/></property>
+            <property name="next try" code="NTry" access="r" description="When it is tried again"><cocoa key="nextTry"/><type type="date"/><type type="missing value"/></property>
+            <property name="byte size" code="BSiz" type="integer" access="r" description="The file's size"><cocoa key="byteSize"/></property>
+        </class>
+        <class name="snapshot" plural="snapshots" code="Snpt" description="A snapshot in the history">
+            <cocoa class="SnapScriptSnapshot"/>
+            <property name="class" code="pcls" type="type" access="r" description="Its class"><cocoa key="scriptClass"/></property>
+            <element type="delivery" access="r"><cocoa key="scriptDeliveries"/></element>
+            <property name="id" code="ID  " type="text" access="r" description="Its unique id"><cocoa key="uniqueID"/></property>
+            <property name="date taken" code="DTkn" type="date" access="r" description="When it was taken"><cocoa key="dateTaken"/></property>
+            <property name="trigger name" code="TNam" type="text" access="r" description="What took it"><cocoa key="triggerName"/></property>
+            <property name="pixel width" code="Wdth" type="integer" access="r" description="Its width"><cocoa key="pixelWidth"/></property>
+            <property name="pixel height" code="Hght" type="integer" access="r" description="Its height"><cocoa key="pixelHeight"/></property>
+            <property name="state" code="Stat" type="text" access="r" description="sent, queued, waiting for form, skipped or failed"><cocoa key="state"/></property>
+            <property name="problem" code="Prob" access="r" description="The first error"><cocoa key="problem"/><type type="text"/><type type="missing value"/></property>
+        </class>
+        <class name="delivery" plural="deliveries" code="Dlvr" description="What happened at one destination">
+            <cocoa class="SnapScriptDelivery"/>
+            <property name="class" code="pcls" type="type" access="r" description="Its class"><cocoa key="scriptClass"/></property>
+            <property name="id" code="ID  " type="text" access="r" description="Its unique id"><cocoa key="uniqueID"/></property>
+            <property name="name" code="pnam" type="text" access="r" description="The destination's name"><cocoa key="name"/></property>
+            <property name="state" code="Stat" type="text" access="r" description="sending, queued, sent, failed or dropped"><cocoa key="state"/></property>
+            <property name="detail" code="Detl" access="r" description="The server's answer, the file's name or what went wrong"><cocoa key="detail"/><type type="text"/><type type="missing value"/></property>
+            <property name="attempts" code="Atmp" type="integer" access="r" description="Tries so far"><cocoa key="attempts"/></property>
+            <property name="next try" code="NTry" access="r" description="When it is tried again"><cocoa key="nextTry"/><type type="date"/><type type="missing value"/></property>
+        </class>
+    </suite>
+</dictionary>
