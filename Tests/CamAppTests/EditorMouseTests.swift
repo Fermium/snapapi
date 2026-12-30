@@ -33,18 +33,20 @@ import Testing
         }
     }
 
-    /// Whether SwiftUI hands the mouse to a parked window here. CI's machines don't.
-    private func mouseWorks() async throws -> Bool {
-        final class Box { var moved = false }
+    /// What a plain view with a drag gesture gets here, as translations. A whole drag ends at 100, 100.
+    private func plainDrag() async throws -> [CGSize] {
+        final class Box { var moves: [CGSize] = [] }
         let box = Box()
-        try await drag(on: Color.black.gesture(DragGesture(minimumDistance: 0).onChanged { _ in box.moved = true }), from: CGPoint(x: 100, y: 100), to: CGPoint(x: 200, y: 200))
-        return box.moved
+        let view = Color.black.gesture(DragGesture(minimumDistance: 0).onChanged { box.moves.append($0.translation) })
+        try await drag(on: view, from: CGPoint(x: 100, y: 100), to: CGPoint(x: 200, y: 200))
+        return box.moves
     }
 
     /// Square, wide and tall: the empty space around the picture is different in each.
     @Test(arguments: [(1000, 1000), (1920, 1080), (900, 1600), (3000, 600)]) func aMaskAppearsUnderThePointer(_ width: Int, _ height: Int) async throws {
-        guard try await mouseWorks() else {
-            print("skipped: this machine gives a parked window no mouse events")
+        let plain = try await plainDrag()
+        guard plain.last == CGSize(width: 100, height: 100) else {
+            print("skipped: this machine doesn't give a parked window a whole drag, only \(plain)")
             return
         }
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent("cam-mouse-\(UUID().uuidString)")
@@ -54,7 +56,7 @@ import Testing
         let picture = EditorCanvas.pictureFrame(CGSize(width: width, height: height), in: Self.space)
         func at(_ x: Double, _ y: Double) -> CGPoint { CGPoint(x: picture.minX + x * picture.width, y: picture.minY + y * picture.height) }
         try await drag(on: EditorCanvas(model: model, frame: model.frame!), from: at(0.1, 0.2), to: at(0.4, 0.6))
-        let r = try #require(model.editor.edit.masks.first).rect
+        let r = try #require(model.editor.edit.masks.first, "a plain view got \(plain), the editor made no mask, dragging \(model.editor.isDragging)").rect
         for (got, wanted) in [(r.x, 0.1), (r.y, 0.2), (r.maxX, 0.4), (r.maxY, 0.6)] { #expect(abs(got - wanted) < 0.02, "\(r)") }
     }
 }
