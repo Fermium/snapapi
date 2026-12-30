@@ -157,6 +157,11 @@ actor Reports {
 /// and prints what every thread was doing. It is a plain thread, so it works even when Swift's shared threads are stuck.
 @Suite struct Watchdog {
     @Test func startsForTheWholeRun() {
+        // Writes nothing: when nobody reads the tests' output any more, printing would block as well.
+        Thread.detachNewThread {
+            Thread.sleep(forTimeInterval: 200)
+            _exit(1)
+        }
         Thread.detachNewThread {
             Thread.sleep(forTimeInterval: 180)
             FileHandle.standardError.write(Data("error: the tests are stuck, stopping\n".utf8))

@@ -128,7 +128,7 @@ app.snapshots.whose({state: "failed"})().map(s => s.problem())
 
 `--disable-keychain` stops SwiftPM from asking for a github.com password it doesn't need. The tests use drawn frames and a local server, never a camera.
 
-`"build/SnapAPI.app/Contents/MacOS/SnapAPI" --snapshots <folder>` draws every screen offscreen. `--run-scripts <folder>` runs the scripts in a folder against a pretend app, with no camera, Keychain or windows. The tests use it.
+`"build/SnapAPI.app/Contents/MacOS/SnapAPI" --snapshots <folder>` draws every screen offscreen. `SNAPAPI_SHOTS_PHOTO=<file>` uses a 16:9 photo as the camera picture. `--run-scripts <folder>` runs the scripts in a folder against a pretend app, with no camera, Keychain or windows. The tests use it.
 
 - `Sources/SnapCore`: the pipeline, cron, the queue, the history and the command line, without windows or a camera
 - `Sources/SnapAPIApp`: the app, the real camera, the HTTP API and MCP
